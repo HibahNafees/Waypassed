@@ -48,7 +48,7 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [x] How it works / safety / affiliate disclosure page, privacy page, site footer
 - [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
 - [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
-- [ ] Owner: GitHub repo for trip-planner (deploy path is commit -> push -> pull)
+- [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; "Waypassed" is the working name)
 - [ ] Deploy on devbox (own sslip.io host, nginx, queue worker, SQLite): needs a pending_review ticket + `pm approve`
 - [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
 
