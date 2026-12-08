@@ -63,8 +63,10 @@ class Digest
                 'season' => count($t['season'] ?? []) < 4 && ! empty($t['season']) ? implode(',', $t['season']) : null,
                 'reservation' => ! empty($t['reservation_required']) ? true : null,
                 'about' => self::clip($t['summary'] ?? '', 110),
-                'no_location' => ($t['lat'] ?? null) === null ? true : null,
-            ], fn ($v) => $v !== null && $v !== ''), array_slice($p['things_to_do'] ?? [], 0, 40)),
+            ], fn ($v) => $v !== null && $v !== ''),
+                // Only entries with a location: a stop needs coordinates, and generic park-wide entries
+                // ("Hiking in Yosemite") have none, so the plan was rejected when the model picked them (T-195).
+                array_slice(array_values(array_filter($p['things_to_do'] ?? [], fn ($t) => ($t['lat'] ?? null) !== null)), 0, 40)),
             'campgrounds' => array_map(fn ($c, $i) => array_filter([
                 'ref' => "camp:$code:$i", 'name' => $c['name'], 'fee' => isset($c['fees'][0]) ? '$'.$c['fees'][0]['cost_usd'] : null,
             ]), $p['campgrounds'] ?? [], array_keys($p['campgrounds'] ?? [])),

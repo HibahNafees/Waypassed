@@ -22,7 +22,15 @@ class PlanBuilder
 {
     private const MAX_CALLS_PER_TURN = 12;
 
-    private const AUTO_PLACES = [['restaurant', 25], ['fuel', 30], ['motel', 30], ['hotel', 30]];
+    private const AUTO_PLACES = [['restaurant', 25], ['fuel', 30], ['motel', 30], ['hotel', 30],
+        // Things to do (T-195): parks are big, so search wider. Without these, models filled days with lodges and stores.
+        ['viewpoint', 45], ['attraction', 45], ['trailhead', 40]];
+
+    /** Fetched around parks only when the request asks for them (T-195). */
+    private const WISH_PLACES = ['geyser' => 'geyser', 'waterfall' => 'waterfall', 'hot spring' => 'hot_spring',
+        'beach' => 'beach', 'peak' => 'peak', 'summit' => 'peak'];
+
+    private string $request = '';
 
     private const RESEARCH = <<<'TXT'
     You gather data for a trip planner. You do NOT write the plan now: ask for the data needed to plan the trip well.
@@ -32,7 +40,8 @@ class PlanBuilder
     - search_parks {"query"?, "state_code"?}: find US National Park Service sites and their park codes.
     - park_details {"park_code"}: official hikes and things to do, fees, hours, campgrounds and CURRENT alerts.
       It also returns nearby restaurants, gas and lodging, and the weather for the trip dates, so don't ask for those separately for the same park.
-    - nearby_places {"lat","lon","kind","radius_km"?}: kind is one of: restaurant, fast_food, cafe, fuel, ev_charging, hotel, motel, campground, viewpoint, attraction, museum, supermarket.
+    - nearby_places {"lat","lon","kind","radius_km"?}: kind is one of: restaurant, fast_food, cafe, fuel, ev_charging, hotel, motel, campground, viewpoint, attraction, museum, supermarket, trailhead, geyser, waterfall, hot_spring, peak, beach.
+      park_details already brings nearby viewpoints, attractions, trailheads, food, gas and lodging; ask nearby_places for anything else.
     - drive_time {"points": [{"lat","lon"}, ...]}: driving time between points, in order.
     - weather {"lat","lon","start_date","end_date"}: forecast up to 15 days ahead, otherwise typical weather.
     If you already know a park code (e.g. zion, brca, arch, cany, care, grca, yose, acad, yell), call park_details directly.
@@ -100,6 +109,7 @@ class PlanBuilder
     /** First build. Returns the accepted plan. */
     public function build(string $request, ?string $startDate, int $travelers, ?callable $onProgress = null): array
     {
+        $this->request = $request;
         $this->startDate = $startDate;
         $context = 'Today is '.now()->toDateString().'. Travelers: '.$travelers.'.'
             .($startDate ? " Trip starts on $startDate." : ' No start date given: pick a sensible season and say which in the summary.');
@@ -185,8 +195,14 @@ class PlanBuilder
     private function parkFollowUps(array $park, ?callable $onProgress): array
     {
         $out = [];
-        $onProgress && $onProgress('Finding food, gas and lodging near '.$park['name']);
-        foreach (self::AUTO_PLACES as [$kind, $km]) {
+        $onProgress && $onProgress('Finding things to do, food, gas and lodging near '.$park['name']);
+        $kinds = self::AUTO_PLACES;
+        foreach (self::WISH_PLACES as $word => $kind) {
+            if (preg_match('/\\b'.$word.'/i', $this->request)) {
+                $kinds[] = [$kind, 50];
+            }
+        }
+        foreach (array_unique($kinds, SORT_REGULAR) as [$kind, $km]) {
             $in = ['lat' => round($park['lat'], 4), 'lon' => round($park['lon'], 4), 'kind' => $kind, 'radius_km' => $km];
             $r = $this->tools->call('nearby_places', $in);
             if ($r['error'] === null && $r['data'] !== []) {

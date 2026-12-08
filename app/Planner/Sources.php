@@ -51,8 +51,12 @@ class Sources
     }
 
     /** Places near a point, from OpenStreetMap. $kind is an amenity/tourism value. */
-    public function nearby(float $lat, float $lon, string $kind, float $radiusKm = 15, int $limit = 8): array
+    /** Kinds that are things to do: fetched 15 at a time, and unnamed ones dropped (T-195). */
+    public const ACTIVITY_KINDS = ['viewpoint', 'attraction', 'museum', 'trailhead', 'geyser', 'waterfall', 'hot_spring', 'peak', 'beach'];
+
+    public function nearby(float $lat, float $lon, string $kind, float $radiusKm = 15, int $limit = 0): array
     {
+        $limit = $limit > 0 ? $limit : (in_array($kind, self::ACTIVITY_KINDS, true) ? 15 : 8);
         $tag = self::PLACE_KINDS[$kind] ?? throw new RuntimeException("Unknown place kind '$kind'. Use one of: ".implode(', ', array_keys(self::PLACE_KINDS)));
         $dLat = $radiusKm / 111.0;
         $dLon = $radiusKm / (111.0 * max(cos(deg2rad($lat)), 0.1));
@@ -68,7 +72,9 @@ class Sources
         return [
             'url' => self::NOMINATIM.'/search?'.http_build_query($params),
             'data' => array_values(array_map(fn ($r) => self::place($r, $lat, $lon),
-                array_filter($rows, fn ($r) => ($r['category'] ?? null) === $tag[0] && ($r['type'] ?? null) === $tag[1]))),
+                array_filter($rows, fn ($r) => ($r['category'] ?? null) === $tag[0] && ($r['type'] ?? null) === $tag[1]
+                    // An unnamed viewpoint or attraction comes back as its road address: useless as a stop.
+                    && (($r['name'] ?? '') !== '' || ! in_array($kind, self::ACTIVITY_KINDS, true))))),
         ];
     }
 
@@ -102,6 +108,13 @@ class Sources
         'attraction' => ['tourism', 'attraction'],
         'museum' => ['tourism', 'museum'],
         'supermarket' => ['shop', 'supermarket'],
+        // Natural features and trail starts (T-195): fetched around parks so days have real things to do.
+        'trailhead' => ['highway', 'trailhead'],
+        'geyser' => ['natural', 'geyser'],
+        'waterfall' => ['waterway', 'waterfall'],
+        'hot_spring' => ['natural', 'hot_spring'],
+        'peak' => ['natural', 'peak'],
+        'beach' => ['natural', 'beach'],
     ];
 
     // ------------------------------------------------------------- NPS parks

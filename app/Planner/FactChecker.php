@@ -18,6 +18,9 @@ class FactChecker
 
     private array $items = [];
 
+    /** Keys ("d1.s2") of stops whose kind OSM contradicts: they don't count as things to do (T-195). */
+    private array $wrongKind = [];
+
     public function __construct(private Sources $sources) {}
 
     private const ACTIVITY = ['park', 'hike', 'viewpoint', 'sight'];
@@ -26,6 +29,7 @@ class FactChecker
     public function check(array $plan, ?string $request = null): array
     {
         $this->items = [];
+        $this->wrongKind = [];
         $routes = [];
         $weather = [];
 
@@ -155,6 +159,12 @@ class FactChecker
                 }
                 if (! empty($p['disused'])) {
                     $this->add($key, $stop['name'], 'fail', 'Marked closed or disused in OpenStreetMap.', $osmUrl);
+
+                    continue;
+                }
+                if (($why = self::kindMismatch((string) $stop['kind'], (string) ($p['kind'] ?? ''))) !== null) {
+                    $this->wrongKind[$key] = true;
+                    $this->add($key, $stop['name'], 'fail', $why, $osmUrl);
 
                     continue;
                 }
@@ -295,6 +305,44 @@ class FactChecker
         }
     }
 
+    /**
+     * T-195: a stop's kind must fit what OpenStreetMap says the place is. Models labeled gas stations,
+     * stores, cafeterias and lodges as "sight" to fill days. Returns why not, or null when it fits.
+     */
+    public static function kindMismatch(string $stopKind, string $osmKind): ?string
+    {
+        if ($osmKind === '' || ! str_contains($osmKind, '/')) {
+            return null;
+        }
+        [$cat, $type] = explode('/', $osmKind, 2);
+        $is = match (true) {
+            $cat === 'amenity' && in_array($type, ['restaurant', 'fast_food', 'cafe', 'bar', 'pub', 'food_court', 'ice_cream', 'biergarten'], true) => 'restaurant',
+            $cat === 'amenity' && $type === 'fuel' => 'gas station',
+            $cat === 'amenity' && $type === 'charging_station' => 'EV charger',
+            $cat === 'amenity' && in_array($type, ['parking', 'parking_space', 'toilets', 'post_office', 'bank', 'atm'], true) => str_replace('_', ' ', $type),
+            $cat === 'shop' => 'shop',
+            $cat === 'tourism' && in_array($type, ['hotel', 'motel', 'guest_house', 'hostel', 'chalet', 'apartment', 'alpine_hut', 'wilderness_hut'], true) => 'lodging',
+            $cat === 'tourism' && in_array($type, ['camp_site', 'caravan_site'], true) => 'campground',
+            $cat === 'place' => 'town or village',
+            $cat === 'building' || $cat === 'office' || $cat === 'landuse' => 'building or area',
+            $cat === 'highway' && ! in_array($type, ['trailhead', 'path', 'footway', 'track', 'bridleway', 'steps'], true) => 'road',
+            default => null,
+        };
+        $fits = match ($stopKind) {
+            'park', 'hike', 'viewpoint', 'sight' => $is === null,
+            'restaurant' => $is === 'restaurant',
+            'fuel' => $is === 'gas station' || $is === 'shop',
+            'ev_charging' => $is === 'EV charger',
+            'lodging' => $is === 'lodging',
+            'campground' => $is === 'campground',
+            default => true,
+        };
+
+        $what = $is ?? str_replace('_', ' ', $type);
+
+        return $fits ? null : "OpenStreetMap lists it as a $what ($osmKind), not a {$stopKind}. Pick a real {$stopKind} from the DATA.";
+    }
+
     /** T-195: the plan's number of days must match what was asked ("weekend", "3 days", "a five-day trip"). */
     private function checkLength(array $plan, string $request): void
     {
@@ -337,7 +385,14 @@ class FactChecker
         if ($wishes === []) {
             return;
         }
-        $stops = collect($plan['days'])->flatMap(fn ($d) => $d['stops'] ?? []);
+        $stops = collect();
+        foreach ($plan['days'] as $di => $d) {
+            foreach ($d['stops'] ?? [] as $si => $st) {
+                if (! isset($this->wrongKind["d$di.s$si"])) {
+                    $stops->push($st);
+                }
+            }
+        }
         $activities = $stops->filter(fn ($s) => in_array($s['kind'] ?? '', self::ACTIVITY, true));
         $text = strtolower($activities->map(fn ($s) => ($s['name'] ?? '').' '.($s['details'] ?? ''))->implode(' '));
         $missing = [];
@@ -394,7 +449,7 @@ class FactChecker
         if ($travelDay || $days === 1 && $driving >= 4 * 60) {
             return;
         }
-        $n = collect($day['stops'] ?? [])->filter(fn ($s) => in_array($s['kind'] ?? '', self::ACTIVITY, true))->count();
+        $n = collect($day['stops'] ?? [])->filter(fn ($s, $si) => in_array($s['kind'] ?? '', self::ACTIVITY, true) && ! isset($this->wrongKind["d$di.s$si"]))->count();
         if ($n < 2) {
             $title = isset($day['title']) ? " (\"{$day['title']}\")" : '';
             $this->add("d$di.content", "$label things to do", 'fail',
