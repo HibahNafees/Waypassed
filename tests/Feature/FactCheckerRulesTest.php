@@ -1,0 +1,86 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Planner\FactChecker;
+use App\Planner\Sources;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/** T-194 / T-195 rules, from the 2026-12-08 test trips. No network: every source call fails. */
+class FactCheckerRulesTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::fake(['*' => Http::response([], 404)]);
+    }
+
+    private static function stop(string $name, string $kind, ?string $arrive = null, int $minutes = 60): array
+    {
+        return ['name' => $name, 'kind' => $kind, 'lat' => 37.0, 'lon' => -112.0, 'arrive' => $arrive, 'minutes' => $minutes, 'sources' => ['S1']];
+    }
+
+    private static function check(array $days, ?string $request = null): array
+    {
+        return (new FactChecker(new Sources))->check(['days' => $days], $request)['items'];
+    }
+
+    public function test_requested_days_are_read_from_the_request(): void
+    {
+        $this->assertSame(2, FactChecker::requestedDays('A weekend in Yosemite from San Francisco'));
+        $this->assertSame(3, FactChecker::requestedDays('a long weekend in Zion'));
+        $this->assertSame(4, FactChecker::requestedDays("4 days visiting Utah's Mighty 5"));
+        $this->assertSame(5, FactChecker::requestedDays('a five-day trip to Yellowstone'));
+        $this->assertNull(FactChecker::requestedDays('Acadia for fall colors'));
+    }
+
+    public function test_weekend_that_became_three_days_fails(): void
+    {
+        $day = ['stops' => [self::stop('Tunnel View', 'viewpoint'), self::stop('Lower Yosemite Fall', 'hike')]];
+        $items = self::check([$day, $day, $day], 'A weekend in Yosemite from San Francisco');
+
+        $this->assertSame('fail', $items['trip.length']['status']);
+        $this->assertStringContainsString('asked for 2 days; the plan has 3', $items['trip.length']['reason']);
+    }
+
+    public function test_full_day_with_only_campgrounds_fails(): void
+    {
+        $camp = self::stop('Canyon Campground', 'campground');
+        $items = self::check([
+            ['stops' => [self::stop('Salt Lake City', 'start'), self::stop('Old Faithful', 'sight'), self::stop('Grand Prismatic', 'viewpoint')]],
+            ['title' => 'Geysers and Thermal Basins', 'stops' => [self::stop('Madison Campground', 'campground'), $camp]],
+            ['stops' => [$camp, self::stop('Lamar Valley', 'viewpoint'), self::stop('Hayden Valley', 'viewpoint')]],
+        ]);
+
+        $this->assertSame('fail', $items['d1.content']['status']);
+        $this->assertStringContainsString('"Geysers and Thermal Basins") has only 0 thing(s)', $items['d1.content']['reason']);
+        $this->assertArrayNotHasKey('d0.content', $items);
+        $this->assertArrayNotHasKey('d2.content', $items);
+    }
+
+    public function test_late_dinner_and_after_midnight_check_in_fail_timing(): void
+    {
+        $items = self::check([['stops' => [
+            self::stop('Bryce Canyon Lodge', 'start', '08:00', 0),
+            self::stop('Rock Reef Cafe', 'restaurant', '23:00'),
+            self::stop('Torrey Motel', 'lodging', '00:05', 0),
+        ]]]);
+
+        $reason = $items['d0.timing']['reason'];
+        $this->assertSame('fail', $items['d0.timing']['status']);
+        $this->assertStringContainsString('Rock Reef Cafe at 23:00 is too late', $reason);
+        $this->assertStringContainsString('arrives at Torrey Motel at 00:05', $reason);
+    }
+
+    public function test_normal_evening_passes_the_late_rules(): void
+    {
+        $items = self::check([['stops' => [
+            self::stop('Springdale', 'start', '08:00', 0),
+            self::stop('Oscar\'s Cafe', 'restaurant', '19:00'),
+            self::stop('Zion Lodge', 'lodging', '21:00', 0),
+        ]]]);
+
+        $this->assertSame('pass', $items['d0.timing']['status']);
+    }
+}

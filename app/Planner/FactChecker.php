@@ -20,13 +20,19 @@ class FactChecker
 
     public function __construct(private Sources $sources) {}
 
-    public function check(array $plan): array
+    private const ACTIVITY = ['park', 'hike', 'viewpoint', 'sight'];
+
+    /** @param  string|null  $request  the traveler's words, to check the trip length against (T-195) */
+    public function check(array $plan, ?string $request = null): array
     {
         $this->items = [];
         $routes = [];
         $weather = [];
 
         $this->checkPlaces($plan);
+        if ($request !== null) {
+            $this->checkLength($plan, $request);
+        }
 
         foreach ($plan['days'] as $di => $day) {
             $label = 'Day '.($day['day'] ?? $di + 1);
@@ -61,10 +67,14 @@ class FactChecker
             }
 
             $this->checkTiming($di, $label, $stops, $legs, $sun);
+            $this->checkContent($di, $label, $day, count($plan['days']), $legs);
 
             foreach ($stops as $si => $stop) {
                 if (in_array($stop['kind'], self::OUTDOOR, true) && ! empty($stop['park_code'])) {
                     $this->checkParkStop("d$di.s$si", $stop, $date);
+                }
+                if ($stop['kind'] === 'campground' && ! empty($stop['park_code']) && empty($stop['osm_ref'])) {
+                    $this->checkCampground("d$di.s$si", $stop);
                 }
                 if (! empty($stop['url'])) {
                     $ok = $this->sources->linkWorks($stop['url']);
@@ -259,6 +269,20 @@ class FactChecker
             if ($sunset !== null && in_array($s['kind'], self::OUTDOOR, true) && $leave > $sunset) {
                 $problems[] = sprintf('%s ends at %s, after sunset (%s)', $s['name'], self::clock($leave), $sun['sunset']);
             }
+            // T-194: no 23:00 dinners or after-midnight check-ins. Times past midnight count as late too.
+            $late = $i > 0 && $arrive < 4 * 60 ? $arrive + 24 * 60 : $arrive;
+            if (in_array($s['kind'], ['lodging', 'campground'], true)) {
+                if ($late > 22 * 60 + 30) {
+                    $problems[] = sprintf('arrives at %s at %s: the day is too long, drop or move a stop', $s['name'], $s['arrive']);
+                }
+            } elseif ($i > 0 && $s['kind'] !== 'other' && $late > 21 * 60 + 30) {
+                $problems[] = sprintf('%s at %s is too late in the day', $s['name'], $s['arrive']);
+            }
+        }
+        $driving = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
+        $maxDrive = (int) config('planner.max_drive_minutes_per_day', 480);
+        if ($driving > $maxDrive) {
+            $problems[] = sprintf('%s of driving in one day (limit %s): drop a park or split the day', self::hm($driving), self::hm($maxDrive));
         }
 
         if ($problems !== []) {
@@ -268,6 +292,84 @@ class FactChecker
         } else {
             $this->add("d$di.timing", "$label timing", 'unverified', 'No arrival times in the plan to check.');
         }
+    }
+
+    /** T-195: the plan's number of days must match what was asked ("weekend", "3 days", "a five-day trip"). */
+    private function checkLength(array $plan, string $request): void
+    {
+        $want = self::requestedDays($request);
+        if ($want === null) {
+            return;
+        }
+        $have = count($plan['days']);
+        $this->add('trip.length', 'Trip length', $have === $want ? 'pass' : 'fail',
+            $have === $want ? "$have days, as asked." : "You asked for $want days; the plan has $have. Make it $want days.");
+    }
+
+    public static function requestedDays(string $request): ?int
+    {
+        $t = strtolower($request);
+        if (preg_match('/\blong weekend\b/', $t)) {
+            return 3;
+        }
+        if (preg_match('/\bweekend\b/', $t)) {
+            return 2;
+        }
+        $words = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6, 'seven' => 7,
+            'eight' => 8, 'nine' => 9, 'ten' => 10, 'eleven' => 11, 'twelve' => 12, 'fourteen' => 14];
+        if (preg_match('/\b(\d{1,2}|'.implode('|', array_keys($words)).')[\s-]*days?\b/', $t, $m)) {
+            $n = is_numeric($m[1]) ? (int) $m[1] : $words[$m[1]];
+
+            return $n >= 1 && $n <= 30 ? $n : null;
+        }
+
+        return null;
+    }
+
+    /** T-195: a full day (not a long travel day at either end) needs at least 2 real things to do. */
+    private function checkContent(int $di, string $label, array $day, int $days, ?array $legs): void
+    {
+        $driving = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
+        $travelDay = ($di === 0 || $di === $days - 1) && $driving >= 4 * 60;
+        if ($travelDay || $days === 1 && $driving >= 4 * 60) {
+            return;
+        }
+        $n = collect($day['stops'] ?? [])->filter(fn ($s) => in_array($s['kind'] ?? '', self::ACTIVITY, true))->count();
+        if ($n < 2) {
+            $title = isset($day['title']) ? " (\"{$day['title']}\")" : '';
+            $this->add("d$di.content", "$label things to do", 'fail',
+                "$label$title has only $n thing(s) to do. Add hikes, viewpoints or sights from the DATA that match the day.");
+        }
+    }
+
+    /** T-195: NPS campgrounds: closure alerts, and the reservation need shown to the traveler. */
+    private function checkCampground(string $key, array $stop): void
+    {
+        try {
+            $alerts = $this->sources->fresh()->parkAlerts($stop['park_code']);
+            $details = $this->sources->parkDetails($stop['park_code']);
+        } catch (Throwable $e) {
+            $this->add($key, $stop['name'], 'unverified', 'Park data could not be re-fetched: '.$e->getMessage());
+
+            return;
+        }
+        foreach ($alerts['data'] as $a) {
+            if (in_array($a['category'], ['Park Closure', 'Danger'], true) && self::mentions($a['title'].' '.$a['description'], $stop['name'])) {
+                $this->add($key, $stop['name'], 'fail', "Current NPS alert: {$a['title']}", $alerts['url']);
+
+                return;
+            }
+        }
+        $camp = collect($details['data']['campgrounds'] ?? [])->first(fn ($c) => self::mentions($c['name'], $stop['name']) || self::mentions($stop['name'], $c['name']));
+        if ($camp === null) {
+            $this->add($key, $stop['name'], 'fail', 'Not in the park\'s official campground list.', $details['url']);
+
+            return;
+        }
+        $how = $camp['reservation_url'] ? 'Reserve ahead' : 'Check how sites are given out';
+        $this->add($key, $stop['name'], 'unverified',
+            "Official NPS campground; no closure alert. Open dates and free sites are not checked: $how.".($camp['reservation_info'] !== '' ? ' '.$camp['reservation_info'] : ''),
+            $camp['reservation_url'] ?? $details['url']);
     }
 
     // ------------------------------------------------------------------ helpers

@@ -39,13 +39,13 @@ class BuildTripPlan implements ShouldQueue
 
             $checker = new FactChecker($sources);
             $trip->setProgress('checking', 'Fact-checking every item against live sources');
-            $result = $checker->check($plan);
+            $result = $checker->check($plan, $trip->request);
 
             for ($round = 0; $round < config('planner.max_fix_rounds') && ($failures = FactChecker::failures($result)) !== []; $round++) {
                 $trip->setProgress('fixing', count($failures).' item(s) failed the check: replacing them');
                 $plan = $builder->fix($failures, fn (string $step) => $trip->setProgress('fixing', $step));
                 $trip->setProgress('checking', 'Re-checking the corrected plan');
-                $result = $checker->check($plan);
+                $result = $checker->check($plan, $trip->request);
             }
 
             $trip->forceFill([

@@ -56,6 +56,10 @@ class PlanBuilder
     - Flights, hotel prices, rental cars, permits you can't confirm from the DATA: list them in `unverified` and mention them in `scope_note`. Never state such facts as true.
     - Budget lines: basis "sourced" only when the price is in the DATA (cite its source id, e.g. a park fee); otherwise basis "estimate".
     - If the request is too big for one trip, say so in scope_note, plan the first sensible part, and suggest how to split the rest.
+    - The plan is checked by code, which rejects: a different number of days than the traveler asked for ("weekend" = 2 days);
+      a full day (not a long travel day at the start or end) with fewer than 2 hikes, viewpoints, sights or parks, so a day titled
+      "Geysers" must include geyser stops; outdoor stops ending after sunset (in the weather DATA); any stop after 21:30; reaching the
+      overnight stop after 22:30; more than 8 hours of driving in one day. Too many places for the days? Drop places, and say so in scope_note.
 
     Reply with exactly ONE JSON object and nothing else. Keep text fields short.
     {"plan": {

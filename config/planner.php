@@ -54,8 +54,10 @@ return [
     // (extra compose rounds only for repairs). Hard stops, so a confused run can't spend forever.
     'max_research_rounds' => (int) env('PLANNER_MAX_RESEARCH_ROUNDS', 3),
     'max_compose_rounds' => (int) env('PLANNER_MAX_COMPOSE_ROUNDS', 4),
-    // Rebuild rounds after the fact checker finds failures.
-    'max_fix_rounds' => (int) env('PLANNER_MAX_FIX_ROUNDS', 1),
+    // Rebuild rounds after the fact checker finds failures (2 since free models do the work: T-194).
+    'max_fix_rounds' => (int) env('PLANNER_MAX_FIX_ROUNDS', 2),
+    // A day with more driving than this fails the timing check (T-194).
+    'max_drive_minutes_per_day' => (int) env('PLANNER_MAX_DRIVE_MINUTES_PER_DAY', 480),
 
     'fire' => [
         'base_url' => env('FIRE_BASE_URL', 'https://fire.prosaga.net'),
