@@ -43,6 +43,8 @@ class OpenAiCompatClient implements ChatClient
             $body['reasoning_effort'] = $this->cfg['reasoning_effort'];
         }
 
+        $waited = 0;
+        $maxWait = (int) config('planner.free_max_wait_seconds', 30);
         for ($attempt = 1; ; $attempt++) {
             try {
                 $response = Http::baseUrl($this->cfg['base_url'])->withToken($key)->acceptJson()
@@ -53,11 +55,16 @@ class OpenAiCompatClient implements ChatClient
             } catch (Throwable $e) {
                 throw new ProviderUnavailable("$this->name: ".mb_substr($e->getMessage(), 0, 200), 120, $e);
             }
-            // Per-minute limit with a short wait: wait once (free) rather than fall through to paid Fire.
-            $wait = (float) ($response->header('Retry-After') ?: 0);
-            if ($attempt === 1 && $response->status() === 429 && $wait > 0
-                && $wait <= (int) config('planner.free_max_wait_seconds', 30) && ! self::isDaily($response->body())) {
-                Sleep::for((int) ceil($wait))->seconds();
+            // Briefly overloaded, or a per-minute limit: wait and retry (free) rather than move on.
+            $status = $response->status();
+            $wait = match (true) {
+                $status === 429 && ! self::isDaily($response->body()) => (int) ceil((float) ($response->header('Retry-After') ?: 0)),
+                in_array($status, [500, 502, 503, 504], true) => [5, 15][$attempt - 1] ?? 0,
+                default => 0,
+            };
+            if ($attempt < 3 && $wait > 0 && $waited + $wait <= $maxWait) {
+                Sleep::for($wait)->seconds();
+                $waited += $wait;
 
                 continue;
             }

@@ -8,8 +8,9 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
 - **Money (owner, 2026-12-08):** $0 except the Fire API, hard-capped at **$2.00 per calendar month**
   (1st to last day, America/New_York). Hosting stays on free/already-paid infra.
 - **AI order (owner, 2026-12-08):** free Google Gemini (`gemini-3.5-flash-lite`, reasoning minimal, vault `gemini`) first,
-  free Groq (`openai/gpt-oss-120b`, reasoning low, vault `groq`; 1,000 req/day, 8,000 tokens/min) second, paid Fire last under the $2 cap (`app/Ai/ChatRouter.php`,
-  `PLANNER_PROVIDERS`). A failing provider is skipped for a while (429: Retry-After or 1h for daily quota;
+  free Gemini backup model (`gemini-3.5-flash`, same key, own quota) second, free Groq (`openai/gpt-oss-120b`,
+  vault `groq`; 1,000 req/day but only 8,000 tokens/min, smaller than a 15-18k-token planning call, so small calls only) third, paid Fire last under the $2 cap (`app/Ai/ChatRouter.php`,
+  `PLANNER_PROVIDERS`). Overloaded (5xx) or short 429: wait 5s/15s/Retry-After and retry (max 30s). Then a failing provider is skipped for a while (429: Retry-After or 1h for daily quota;
   5xx: 2 min; bad key: 1h). Free calls are logged in `fire_calls` at $0. Never attach billing to the free accounts.
   The form stays open while a free provider is up, even if the $2 is used.
 - **Paid fallback AI:** `gpt-4o-mini` via the Fire gateway (`POST /v1/chat`, `app/Ai/FireClient.php`). Fire chat is

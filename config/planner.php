@@ -3,7 +3,7 @@
 return [
     // Which AI answers, in order (owner, 2026-12-08): free Gemini, then free Groq, then paid Fire as the
     // last resort under its $2/month cap. A provider without a key is skipped. Comma-separated.
-    'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_PROVIDERS', 'gemini,groq,fire'))))),
+    'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_PROVIDERS', 'gemini,gemini-flash,groq,fire'))))),
 
     // Free tiers (OpenAI-compatible APIs). Keys: vault slugs 'gemini' / 'groq' (auth.api_key), or env.
     // Never attach billing to these accounts: then going over a limit is a 429, not a charge.
@@ -17,6 +17,17 @@ return [
             'vault_slug' => 'gemini',
             'key_env' => 'GEMINI_API_KEY',
         ],
+        // Same free key, different model with its own quota: the real backup, since one Gemini model can be
+        // overloaded (503) while another answers. Verified 2026-12-08.
+        'gemini-flash' => [
+            'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
+            'model' => env('GEMINI_BACKUP_MODEL', 'gemini-3.5-flash'),
+            'reasoning_effort' => env('GEMINI_REASONING_EFFORT', 'minimal'),
+            'vault_slug' => 'gemini',
+            'key_env' => 'GEMINI_API_KEY',
+        ],
+        // Free Groq allows only 8,000 tokens/minute (input + max_tokens), smaller than a planning call
+        // (15-18k tokens), so it can only take small calls; larger ones get 413 and move on at once.
         'groq' => [
             'base_url' => env('GROQ_BASE_URL', 'https://api.groq.com/openai/v1'),
             // Verified 2026-12-08 (Llama is gone for new accounts). Free: 1,000 requests/day, 8,000 tokens/minute.
@@ -27,8 +38,9 @@ return [
         ],
     ],
 
-    // A free provider that says "wait N seconds" (per-minute limit) is waited for once, up to this long,
-    // before moving on: plans build in the background, and waiting is free while the next stop is paid Fire.
+    // A free provider that is briefly overloaded (5xx) or asks to wait (429 with a short Retry-After) is
+    // retried, waiting up to this long in total, before moving on: plans build in the background, and
+    // waiting is free while a later stop may be paid Fire.
     'free_max_wait_seconds' => (int) env('PLANNER_FREE_MAX_WAIT_SECONDS', 30),
 
     // Chat model on the Fire API gateway (paid, last resort). gpt-4o-mini: ~$0.0002/1k in, ~$0.0009/1k out.

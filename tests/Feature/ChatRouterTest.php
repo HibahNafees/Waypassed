@@ -25,6 +25,7 @@ class ChatRouterTest extends TestCase
         config([
             'planner.vault_enabled' => false,
             'planner.providers' => ['gemini', 'groq', 'fire'],
+            'planner.free_max_wait_seconds' => 30,
             'planner.model' => 'gpt-4o-mini',
             'planner.fallback_models' => [],
             'planner.fire.monthly_budget_usd' => 2.00,
@@ -33,6 +34,7 @@ class ChatRouterTest extends TestCase
         foreach (self::KEYS as $k) {
             putenv("$k=test-key");
         }
+        Sleep::fake();
     }
 
     protected function tearDown(): void
@@ -166,7 +168,6 @@ class ChatRouterTest extends TestCase
 
     public function test_short_per_minute_limit_waits_once_instead_of_paying(): void
     {
-        Sleep::fake();
         $this->fake(['gemini' => Http::sequence()
             ->push(['error' => ['message' => 'Resource exhausted: requests per minute']], 429, ['Retry-After' => '7'])
             ->push(self::ok('gemini after waiting'))]);
@@ -179,10 +180,47 @@ class ChatRouterTest extends TestCase
 
     public function test_daily_limit_does_not_wait(): void
     {
-        Sleep::fake();
         $this->fake(['gemini' => Http::response(['error' => ['message' => 'Quota exceeded: requests per day']], 429, ['Retry-After' => '5'])]);
 
         $this->assertSame('from groq', $this->ask()['content']);
         Sleep::assertNeverSlept();
+    }
+
+    public function test_overloaded_model_is_retried_after_short_waits(): void
+    {
+        $this->fake(['gemini' => Http::sequence()
+            ->push(['error' => ['message' => 'high demand']], 503)
+            ->push(['error' => ['message' => 'high demand']], 503)
+            ->push(self::ok('gemini on third try'))]);
+
+        $this->assertSame('gemini on third try', $this->ask()['content']);
+        Sleep::assertSequence([Sleep::for(5)->seconds(), Sleep::for(15)->seconds()]);
+    }
+
+    public function test_backup_gemini_model_uses_the_same_key_and_answers_when_the_first_is_overloaded(): void
+    {
+        config([
+            'planner.providers' => ['gemini', 'gemini-flash', 'groq', 'fire'],
+            'planner.free.gemini.model' => 'gemini-3.5-flash-lite',
+            'planner.free.gemini-flash.model' => 'gemini-3.5-flash',
+        ]);
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => fn (Request $req) => $req['model'] === 'gemini-3.5-flash'
+                ? Http::response(self::ok('from gemini flash'))
+                : Http::response(['error' => ['message' => 'high demand']], 503),
+            '*' => Http::response(['error' => 'should not be called'], 500),
+        ]);
+
+        $this->assertSame('from gemini flash', $this->ask()['content']);
+        $this->assertEqualsWithDelta(0.0, (new FireBudget)->committed(), 1e-9);
+    }
+
+    public function test_too_large_for_groq_moves_on_without_marking_it_down(): void
+    {
+        config(['planner.providers' => ['groq', 'fire']]);
+        $this->fake(['groq' => Http::response(['error' => ['message' => 'Request too large ... tokens per minute (TPM): Limit 8000, Requested 18270']], 413)]);
+
+        $this->assertSame('from fire', $this->ask()['content']);
+        $this->assertFalse(ChatRouter::isDown('groq'));
     }
 }
