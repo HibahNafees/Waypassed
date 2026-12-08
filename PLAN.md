@@ -7,7 +7,12 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
 - **Stack:** Laravel 13 + PHP 8.3, SQLite locally (TiDB/MySQL later), database queue.
 - **Money (owner, 2026-12-08):** $0 except the Fire API, hard-capped at **$2.00 per calendar month**
   (1st to last day, America/New_York). Hosting stays on free/already-paid infra.
-- **AI:** `gpt-4o-mini` via the Fire gateway (`POST /v1/chat`, `app/Ai/FireClient.php`). Fire chat is
+- **AI order (owner, 2026-12-08):** free Google Gemini (`gemini-2.5-flash`, AI Studio key, vault `gemini`) first,
+  free Groq (`llama-3.3-70b-versatile`, vault `groq`) second, paid Fire last under the $2 cap (`app/Ai/ChatRouter.php`,
+  `PLANNER_PROVIDERS`). A failing provider is skipped for a while (429: Retry-After or 1h for daily quota;
+  5xx: 2 min; bad key: 1h). Free calls are logged in `fire_calls` at $0. Never attach billing to the free accounts.
+  The form stays open while a free provider is up, even if the $2 is used.
+- **Paid fallback AI:** `gpt-4o-mini` via the Fire gateway (`POST /v1/chat`, `app/Ai/FireClient.php`). Fire chat is
   text-only, so tools run over a JSON protocol: the model replies `{"calls":[...]}` or `{"plan":{...}}`.
 - **Budget stages (owner, 2026-12-08):** $2/month until there is real attention + a paying user; then public launch at $10–20/month.
 - **Spend cap (`app/Ai/FireBudget.php`, table `fire_calls`):** every call reserves its worst-case cost
@@ -38,14 +43,15 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 
 ## Phases (all $0 except Fire AI, capped at $2/month)
 **Phase 1 — prototype** (now)
-- [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (11 passing)
+- [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (19 passing)
 - [ ] BLOCKED T-187: Fire's EdenAI models (gpt-4o-mini) return 502 upstream ("Insufficient custom token balance"),
       re-checked 2026-12-08 22:00 UTC: still down. Not billed. Fire is a third-party gateway: we can't fix it.
   - [x] Fallback (2026-12-08): `PLANNER_FALLBACK_MODELS` (comma list). A refused model is skipped for
         `PLANNER_MODEL_DOWN_SECONDS` (600) and the next one is tried; every attempt stays under the $2 cap.
         Off by default. Candidate: `qwen-3-8-27b` (Venice, works; ~3x input / ~5x output price of gpt-4o-mini,
         so ~$0.02/plan instead of ~$0.005) — needs owner OK because it changes spend.
-  - [ ] 5 real test trips + measure cost: needs owner OK (real Fire spend, est. $0.03–0.10 total)
+  - [x] Free providers first (2026-12-08): Gemini, then Groq, then Fire. Waiting on owner to create the two free keys.
+  - [ ] 5 real test trips on the free providers ($0), then check quality and the free limits per account
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 
 **Phase 2 — free public beta**

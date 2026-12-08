@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Ai\ChatRouter;
 use App\Ai\FireBudget;
 use App\Jobs\BuildTripPlan;
 use App\Models\Trip;
@@ -16,6 +17,8 @@ class TripController extends Controller
         return view('trips.create', [
             'recent' => Trip::where('status', 'done')->latest()->limit(5)->get(),
             'budget' => new FireBudget,
+            'canPlan' => ChatRouter::canStartPlan(),
+            'closedMessage' => self::closedMessage(),
         ]);
     }
 
@@ -28,9 +31,8 @@ class TripController extends Controller
         ]);
 
         // Hard monthly AI spending cap: refuse up front rather than fail halfway.
-        $budget = new FireBudget;
-        if (! $budget->canStartPlan()) {
-            return back()->withInput()->withErrors(['request' => 'This month\'s AI budget is used up. New plans open again on '.$budget->nextReset()->toFormattedDateString().'.']);
+        if (! ChatRouter::canStartPlan()) {
+            return back()->withInput()->withErrors(['request' => self::closedMessage()]);
         }
 
         // Each plan costs real API money: a few per hour per visitor.
@@ -63,5 +65,11 @@ class TripController extends Controller
             'kml' => response(MapExport::kml($trip), 200, ['Content-Type' => 'application/vnd.google-earth.kml+xml', 'Content-Disposition' => "attachment; filename=\"$slug.kml\""]),
             default => abort(404),
         };
+    }
+
+    private static function closedMessage(): string
+    {
+        return 'The free AI services are busy and this month\'s paid AI budget is used up. Try again in an hour; paid plans open again on '
+            .(new FireBudget)->nextReset()->toFormattedDateString().'.';
     }
 }

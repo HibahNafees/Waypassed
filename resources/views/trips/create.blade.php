@@ -23,12 +23,12 @@
       <input type="number" id="travelers" name="travelers" value="{{ old('travelers', 2) }}" min="1" max="20" required></div>
   </div>
   @if ($errors->any())<p class="error">{{ $errors->first() }}</p>@endif
-  @if ($budget->canStartPlan())
+  @if ($canPlan)
     <p style="margin-top:18px"><button type="submit">Plan my trip</button> <span class="muted small">Takes a few minutes: every item is looked up and checked.</span></p>
   @else
-    <p class="error" style="margin-top:18px">This month's AI budget is used up. New plans open again on {{ $budget->nextReset()->toFormattedDateString() }}.</p>
+    <p class="error" style="margin-top:18px">{{ $closedMessage }}</p>
   @endif
-  <p class="muted small">AI budget this month: ${{ number_format($budget->monthlyLimit() - $budget->remaining(), 2) }} of ${{ number_format($budget->monthlyLimit(), 2) }} used.</p>
+  <p class="muted small">Plans use free AI services first. Paid backup AI this month: ${{ number_format($budget->monthlyLimit() - $budget->remaining(), 2) }} of ${{ number_format($budget->monthlyLimit(), 2) }} used.</p>
 </form>
 
 @if ($recent->isNotEmpty())

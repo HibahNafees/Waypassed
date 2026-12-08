@@ -43,6 +43,10 @@ class PlanTrip extends Command
         }
         $counts = collect($trip->checks['items'])->countBy('status')->all();
         $this->line("\nChecks: ".json_encode($counts).'   Usage: '.json_encode($trip->usage));
+        $calls = \Illuminate\Support\Facades\DB::table('fire_calls')->where('trip_id', $trip->id)
+            ->selectRaw('model, status, count(*) as n')->groupBy('model', 'status')->get()
+            ->map(fn ($r) => "$r->model $r->status x$r->n")->implode(', ');
+        $this->line('AI calls: '.($calls ?: 'none'));
         $budget = new \App\Ai\FireBudget;
         $this->line(sprintf('Fire spend this month: $%.4f of $%.2f', $budget->monthlyLimit() - $budget->remaining(), $budget->monthlyLimit()));
         $this->line('Open: '.url("/trips/{$trip->public_id}"));

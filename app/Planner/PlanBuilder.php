@@ -3,7 +3,7 @@
 namespace App\Planner;
 
 use App\Ai\ChatClient;
-use App\Ai\FireClient;
+use App\Ai\ChatRouter;
 use RuntimeException;
 
 /**
@@ -89,7 +89,7 @@ class PlanBuilder
 
     public function __construct(private ToolBox $tools, ?ChatClient $client = null, private ?int $tripId = null)
     {
-        $this->client = $client ?? new FireClient;
+        $this->client = $client ?? new ChatRouter;
     }
 
     /** First build. Returns the accepted plan. */

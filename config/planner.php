@@ -1,7 +1,31 @@
 <?php
 
 return [
-    // Chat model on the Fire API gateway. gpt-4o-mini: ~$0.0002/1k in, ~$0.0009/1k out.
+    // Which AI answers, in order (owner, 2026-12-08): free Gemini, then free Groq, then paid Fire as the
+    // last resort under its $2/month cap. A provider without a key is skipped. Comma-separated.
+    'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_PROVIDERS', 'gemini,groq,fire'))))),
+
+    // Free tiers (OpenAI-compatible APIs). Keys: vault slugs 'gemini' / 'groq' (auth.api_key), or env.
+    // Never attach billing to these accounts: then going over a limit is a 429, not a charge.
+    'free' => [
+        'gemini' => [
+            'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
+            'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+            // 'none' turns off 2.5 Flash's thinking, which would otherwise eat into max_tokens.
+            'reasoning_effort' => env('GEMINI_REASONING_EFFORT', 'none'),
+            'vault_slug' => 'gemini',
+            'key_env' => 'GEMINI_API_KEY',
+        ],
+        'groq' => [
+            'base_url' => env('GROQ_BASE_URL', 'https://api.groq.com/openai/v1'),
+            'model' => env('GROQ_MODEL', 'llama-3.3-70b-versatile'),
+            'reasoning_effort' => env('GROQ_REASONING_EFFORT'),
+            'vault_slug' => 'groq',
+            'key_env' => 'GROQ_API_KEY',
+        ],
+    ],
+
+    // Chat model on the Fire API gateway (paid, last resort). gpt-4o-mini: ~$0.0002/1k in, ~$0.0009/1k out.
     'model' => env('PLANNER_MODEL', 'gpt-4o-mini'),
     // Tried in order when Fire's upstream refuses a model (502 PROVIDER_UNAVAILABLE, not billed), e.g.
     // its EdenAI credit running out (T-187). Comma-separated. Every attempt is still under the caps below.
