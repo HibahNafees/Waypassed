@@ -72,8 +72,9 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
 - [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; "Waypassed" is the working name)
 - [x] Deployed on devbox: https://waypassed.66-135-1-187.sslip.io (T-191, T-198). Live end-to-end test passed
-      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, master deploys; run composer as
-      www-data; `sudo systemctl restart waypassed-queue` after each deploy.
+      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, master deploys; composer runs as the
+      owner with --no-scripts (vendor/ is owner-owned), then package:discover + caches as www-data;
+      `sudo systemctl restart waypassed-queue` after each deploy. Live at 385013f since 2026-12-08 (T-199).
 - [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
 
 **Phase 3 — more trip types** (free data only)
