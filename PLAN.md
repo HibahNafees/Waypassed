@@ -38,8 +38,14 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 
 ## Phases (all $0 except Fire AI, capped at $2/month)
 **Phase 1 — prototype** (now)
-- [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (9 passing)
-- [ ] BLOCKED T-187: Fire's EdenAI models (gpt-4o-mini) return 502 upstream. Then: 5 real test trips, measure cost
+- [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (11 passing)
+- [ ] BLOCKED T-187: Fire's EdenAI models (gpt-4o-mini) return 502 upstream ("Insufficient custom token balance"),
+      re-checked 2026-12-08 22:00 UTC: still down. Not billed. Fire is a third-party gateway: we can't fix it.
+  - [x] Fallback (2026-12-08): `PLANNER_FALLBACK_MODELS` (comma list). A refused model is skipped for
+        `PLANNER_MODEL_DOWN_SECONDS` (600) and the next one is tried; every attempt stays under the $2 cap.
+        Off by default. Candidate: `qwen-3-8-27b` (Venice, works; ~3x input / ~5x output price of gpt-4o-mini,
+        so ~$0.02/plan instead of ~$0.005) — needs owner OK because it changes spend.
+  - [ ] 5 real test trips + measure cost: needs owner OK (real Fire spend, est. $0.03–0.10 total)
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 
 **Phase 2 — free public beta**
@@ -49,7 +55,8 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
 - [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
 - [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; "Waypassed" is the working name)
-- [ ] Deploy on devbox (own sslip.io host, nginx, queue worker, SQLite): needs a pending_review ticket + `pm approve`
+- [ ] Deploy on devbox at https://waypassed.66-135-1-187.sslip.io: files ready in `deploy/` (nginx site,
+      systemd queue worker, production .env template). Waiting on `pm approve` of the pending_review ticket.
 - [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
 
 **Phase 3 — more trip types** (free data only)

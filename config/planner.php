@@ -3,6 +3,11 @@
 return [
     // Chat model on the Fire API gateway. gpt-4o-mini: ~$0.0002/1k in, ~$0.0009/1k out.
     'model' => env('PLANNER_MODEL', 'gpt-4o-mini'),
+    // Tried in order when Fire's upstream refuses a model (502 PROVIDER_UNAVAILABLE, not billed), e.g.
+    // its EdenAI credit running out (T-187). Comma-separated. Every attempt is still under the caps below.
+    'fallback_models' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_FALLBACK_MODELS', ''))))),
+    // How long a refused model is skipped before it is tried first again.
+    'model_down_seconds' => (int) env('PLANNER_MODEL_DOWN_SECONDS', 600),
     // Model calls per plan (T-188): research asks for data in batches, compose writes the plan
     // (extra compose rounds only for repairs). Hard stops, so a confused run can't spend forever.
     'max_research_rounds' => (int) env('PLANNER_MAX_RESEARCH_ROUNDS', 3),

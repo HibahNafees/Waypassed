@@ -33,8 +33,38 @@ class FireClient implements ChatClient
      */
     public function chat(string $system, array $messages, int $maxTokens, ?int $tripId = null): array
     {
-        $model = (string) config('planner.model');
         $maxTokens = max(64, min($maxTokens, 8192));
+        $models = $this->models();
+        $last = null;
+        foreach ($models as $i => $model) {
+            try {
+                return $this->chatWith($model, $system, $messages, $maxTokens, $tripId);
+            } catch (ProviderUnavailable $e) {
+                // Upstream refused, nothing billed: skip this model for a while, try the next (T-187).
+                Cache::put('fire:down:'.$model, true, max(60, (int) config('planner.model_down_seconds', 600)));
+                $last = $e;
+            }
+        }
+
+        throw new RuntimeException('The AI service is unavailable right now (all models refused). Try again later.', 0, $last);
+    }
+
+    /** The main model, then fallbacks; models refused recently go last (still tried, in case they're back). */
+    private function models(): array
+    {
+        $all = array_values(array_unique(array_filter([
+            (string) config('planner.model'),
+            ...(array) config('planner.fallback_models', []),
+        ])));
+        $up = array_filter($all, fn ($m) => ! Cache::has('fire:down:'.$m));
+        $down = array_diff($all, $up);
+
+        return array_values([...$up, ...$down]);
+    }
+
+    /** @return array{content: string, input: int, output: int, usd: float, model: string} */
+    private function chatWith(string $model, string $system, array $messages, int $maxTokens, ?int $tripId): array
+    {
         $worstCase = $this->worstCase($model, $system, $messages, $maxTokens);
         $ledgerId = $this->budget->reserve($model, $worstCase, $tripId);
 
@@ -67,6 +97,9 @@ class FireClient implements ChatClient
             // (Fire's /v1/usage shows these as errors with $0 cost). Other 5xx: may have been billed, count it.
             $notRun = $status < 500 || $code === 'PROVIDER_UNAVAILABLE';
             $this->budget->settle($ledgerId, $notRun ? 'failed' : 'unknown', null, ['error' => mb_substr("HTTP $status $code", 0, 250)]);
+            if ($code === 'PROVIDER_UNAVAILABLE') {
+                throw new ProviderUnavailable("$model: HTTP $status $code");
+            }
             throw new RuntimeException("The AI service returned an error (HTTP $status".($code !== '' ? ", $code" : '').').');
         }
 
@@ -88,6 +121,7 @@ class FireClient implements ChatClient
             'input' => (int) ($json['usage']['input'] ?? 0),
             'output' => (int) ($json['usage']['output'] ?? 0),
             'usd' => is_numeric($usd) ? (float) $usd : 0.0,
+            'model' => $model,
         ];
     }
 

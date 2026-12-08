@@ -22,6 +22,7 @@ class FireBudgetTest extends TestCase
         config([
             'planner.vault_enabled' => false,
             'planner.model' => 'gpt-4o-mini',
+            'planner.fallback_models' => [],
             'planner.fire.monthly_budget_usd' => 2.00,
             'planner.fire.max_usd_per_plan' => 0.15,
             'planner.fire.budget_timezone' => 'America/New_York',
@@ -42,6 +43,7 @@ class FireBudgetTest extends TestCase
         Http::fake([
             '*/v1/models' => Http::response(['models' => [
                 ['species_name' => 'gpt-4o-mini', 'price' => ['input_per_1k' => 0.000225, 'output_per_1k' => 0.0009]],
+                ['species_name' => 'qwen-3-8-27b', 'price' => ['input_per_1k' => 0.000675, 'output_per_1k' => 0.0048]],
             ]]),
             '*/v1/chat' => $chat,
         ]);
@@ -138,5 +140,42 @@ class FireBudgetTest extends TestCase
         $this->post('/trips', ['request' => 'Two days in Zion from Las Vegas please', 'travelers' => 2])
             ->assertSessionHasErrors('request');
         $this->assertSame(0, DB::table('trips')->count());
+    }
+
+    public function test_falls_back_when_upstream_refuses_the_main_model(): void
+    {
+        config(['planner.fallback_models' => ['qwen-3-8-27b']]);
+        $unavailable = Http::response(['error_code' => 'PROVIDER_UNAVAILABLE', 'description' => 'EdenAI error'], 502);
+        $this->fakeFire(function ($req) use ($unavailable) {
+            return $req['species_name'] === 'gpt-4o-mini'
+                ? $unavailable
+                : Http::response(['content' => 'ok', 'usage' => ['input' => 900, 'output' => 2], 'meta' => ['price' => ['usd' => 0.0007]]]);
+        });
+
+        $r = (new FireClient)->chat('sys', [['role' => 'user', 'content' => 'hi']], 64);
+        $this->assertSame('ok', $r['content']);
+        $this->assertSame('qwen-3-8-27b', $r['model']);
+        $this->assertSame([['gpt-4o-mini', 'failed'], ['qwen-3-8-27b', 'done']],
+            DB::table('fire_calls')->orderBy('id')->get()->map(fn ($c) => [$c->model, $c->status])->all());
+        $this->assertEqualsWithDelta(0.0007, (new FireBudget)->committed(), 1e-9);
+
+        // The refused model is skipped on the next call instead of being retried first.
+        (new FireClient)->chat('sys', [['role' => 'user', 'content' => 'hi']], 64);
+        $this->assertSame(1, DB::table('fire_calls')->where('model', 'gpt-4o-mini')->count());
+    }
+
+    public function test_reports_unavailable_when_every_model_is_refused(): void
+    {
+        config(['planner.fallback_models' => ['qwen-3-8-27b']]);
+        $this->fakeFire(Http::response(['error_code' => 'PROVIDER_UNAVAILABLE'], 502));
+
+        try {
+            (new FireClient)->chat('sys', [['role' => 'user', 'content' => 'hi']], 64);
+            $this->fail('Should have thrown.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('unavailable', $e->getMessage());
+        }
+        $this->assertSame(2, DB::table('fire_calls')->where('status', 'failed')->count());
+        $this->assertEqualsWithDelta(0.0, (new FireBudget)->committed(), 1e-9);
     }
 }

@@ -1,0 +1,20 @@
+# Builds trip plans in the background (BuildTripPlan job).
+# Install: sudo cp deploy/waypassed-queue.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now waypassed-queue
+# After each deploy: sudo systemctl restart waypassed-queue
+[Unit]
+Description=Waypassed trip planner queue worker
+After=network-online.target php8.3-fpm.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/trip-planner
+ExecStart=/usr/bin/php artisan queue:work database --sleep=3 --tries=1 --timeout=1800 --max-time=3600 --memory=256
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
