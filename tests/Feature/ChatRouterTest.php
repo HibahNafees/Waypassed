@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 /** Free Gemini first, free Groq second, paid Fire last (owner, 2026-12-08). HTTP is faked: no real calls. */
@@ -75,10 +76,10 @@ class ChatRouterTest extends TestCase
         $this->assertSame(0.0, $r['usd']);
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $req) => $req->url() === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-            && $req['model'] === 'gemini-2.5-flash' && $req['messages'][0] === ['role' => 'system', 'content' => 'sys']
-            && $req['reasoning_effort'] === 'none');
+            && $req['model'] === 'gemini-3.5-flash-lite' && $req['messages'][0] === ['role' => 'system', 'content' => 'sys']
+            && $req['reasoning_effort'] === 'minimal');
         $row = DB::table('fire_calls')->first();
-        $this->assertSame(['gemini/gemini-2.5-flash', 'done', 1], [$row->model, $row->status, (int) $row->trip_id]);
+        $this->assertSame(['gemini/gemini-3.5-flash-lite', 'done', 1], [$row->model, $row->status, (int) $row->trip_id]);
         $this->assertEqualsWithDelta(0.0, (new FireBudget)->committed(), 1e-9);
     }
 
@@ -161,5 +162,27 @@ class ChatRouterTest extends TestCase
 
         $this->assertFalse(ChatRouter::canStartPlan());
         $this->get('/')->assertOk()->assertSee('free AI services are busy')->assertDontSee('Plan my trip</button>', false);
+    }
+
+    public function test_short_per_minute_limit_waits_once_instead_of_paying(): void
+    {
+        Sleep::fake();
+        $this->fake(['gemini' => Http::sequence()
+            ->push(['error' => ['message' => 'Resource exhausted: requests per minute']], 429, ['Retry-After' => '7'])
+            ->push(self::ok('gemini after waiting'))]);
+
+        $this->assertSame('gemini after waiting', $this->ask()['content']);
+        Sleep::assertSleptTimes(1);
+        Http::assertNotSent(fn (Request $req) => str_contains($req->url(), 'groq') || str_ends_with($req->url(), '/v1/chat'));
+        $this->assertFalse(ChatRouter::isDown('gemini'));
+    }
+
+    public function test_daily_limit_does_not_wait(): void
+    {
+        Sleep::fake();
+        $this->fake(['gemini' => Http::response(['error' => ['message' => 'Quota exceeded: requests per day']], 429, ['Retry-After' => '5'])]);
+
+        $this->assertSame('from groq', $this->ask()['content']);
+        Sleep::assertNeverSlept();
     }
 }

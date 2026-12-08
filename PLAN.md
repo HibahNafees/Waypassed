@@ -7,8 +7,8 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
 - **Stack:** Laravel 13 + PHP 8.3, SQLite locally (TiDB/MySQL later), database queue.
 - **Money (owner, 2026-12-08):** $0 except the Fire API, hard-capped at **$2.00 per calendar month**
   (1st to last day, America/New_York). Hosting stays on free/already-paid infra.
-- **AI order (owner, 2026-12-08):** free Google Gemini (`gemini-2.5-flash`, AI Studio key, vault `gemini`) first,
-  free Groq (`llama-3.3-70b-versatile`, vault `groq`) second, paid Fire last under the $2 cap (`app/Ai/ChatRouter.php`,
+- **AI order (owner, 2026-12-08):** free Google Gemini (`gemini-3.5-flash-lite`, reasoning minimal, vault `gemini`) first,
+  free Groq (`openai/gpt-oss-120b`, reasoning low, vault `groq`; 1,000 req/day, 8,000 tokens/min) second, paid Fire last under the $2 cap (`app/Ai/ChatRouter.php`,
   `PLANNER_PROVIDERS`). A failing provider is skipped for a while (429: Retry-After or 1h for daily quota;
   5xx: 2 min; bad key: 1h). Free calls are logged in `fire_calls` at $0. Never attach billing to the free accounts.
   The form stays open while a free provider is up, even if the $2 is used.
@@ -50,7 +50,7 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
         `PLANNER_MODEL_DOWN_SECONDS` (600) and the next one is tried; every attempt stays under the $2 cap.
         Off by default. Candidate: `qwen-3-8-27b` (Venice, works; ~3x input / ~5x output price of gpt-4o-mini,
         so ~$0.02/plan instead of ~$0.005) — needs owner OK because it changes spend.
-  - [x] Free providers first (2026-12-08): Gemini, then Groq, then Fire. Waiting on owner to create the two free keys.
+  - [x] Free providers first (2026-12-08): Gemini, then Groq, then Fire. Keys in vault; each verified with a tiny request 2026-12-08 ($0).
   - [ ] 5 real test trips on the free providers ($0), then check quality and the free limits per account
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 

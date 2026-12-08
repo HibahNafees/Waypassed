@@ -6,6 +6,7 @@ use App\Support\Vault;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Throwable;
 
 /**
@@ -42,14 +43,25 @@ class OpenAiCompatClient implements ChatClient
             $body['reasoning_effort'] = $this->cfg['reasoning_effort'];
         }
 
-        try {
-            $response = Http::baseUrl($this->cfg['base_url'])->withToken($key)->acceptJson()
-                ->timeout((int) ($this->cfg['timeout'] ?? 120))->connectTimeout(15)
-                ->post('/chat/completions', $body);
-        } catch (ConnectionException $e) {
-            throw new ProviderUnavailable("$this->name: connection failed", 120, $e);
-        } catch (Throwable $e) {
-            throw new ProviderUnavailable("$this->name: ".mb_substr($e->getMessage(), 0, 200), 120, $e);
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $response = Http::baseUrl($this->cfg['base_url'])->withToken($key)->acceptJson()
+                    ->timeout((int) ($this->cfg['timeout'] ?? 120))->connectTimeout(15)
+                    ->post('/chat/completions', $body);
+            } catch (ConnectionException $e) {
+                throw new ProviderUnavailable("$this->name: connection failed", 120, $e);
+            } catch (Throwable $e) {
+                throw new ProviderUnavailable("$this->name: ".mb_substr($e->getMessage(), 0, 200), 120, $e);
+            }
+            // Per-minute limit with a short wait: wait once (free) rather than fall through to paid Fire.
+            $wait = (float) ($response->header('Retry-After') ?: 0);
+            if ($attempt === 1 && $response->status() === 429 && $wait > 0
+                && $wait <= (int) config('planner.free_max_wait_seconds', 30) && ! self::isDaily($response->body())) {
+                Sleep::for((int) ceil($wait))->seconds();
+
+                continue;
+            }
+            break;
         }
 
         if ($response->failed()) {
@@ -57,7 +69,7 @@ class OpenAiCompatClient implements ChatClient
             $text = mb_substr($response->body(), 0, 400);
             $down = match (true) {
                 // Out of free quota: per-day limits wait an hour, per-minute ones the Retry-After time.
-                $status === 429 => preg_match('/per.?day|PerDay|RPD|TPD|daily/i', $text)
+                $status === 429 => self::isDaily($text)
                     ? 3600 : max(30, (int) ($response->header('Retry-After') ?: 60)),
                 $status === 401, $status === 403 => 3600,
                 $status >= 500 => 120,
@@ -84,5 +96,11 @@ class OpenAiCompatClient implements ChatClient
         ]);
 
         return ['content' => $content, 'input' => $input, 'output' => $output, 'usd' => 0.0, 'model' => "$this->name/$model"];
+    }
+
+    /** A 429 for a per-day quota (waiting a minute won't help). */
+    private static function isDaily(string $body): bool
+    {
+        return (bool) preg_match('/per.?day|PerDay|RPD|TPD|daily/i', $body);
     }
 }
