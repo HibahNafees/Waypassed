@@ -25,6 +25,9 @@ class PlanTrip extends Command
 
         if ($trip->status !== 'done') {
             $this->error("Failed: {$trip->error}");
+            foreach ($trip->checks['rejected'] ?? [] as $r) {
+                $this->line("  Round {$r['round']}: ".implode(' | ', $r['problems']));
+            }
 
             return self::FAILURE;
         }

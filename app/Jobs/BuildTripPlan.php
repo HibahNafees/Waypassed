@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Trip;
 use App\Planner\FactChecker;
 use App\Planner\PlanBuilder;
+use App\Planner\PlanRejected;
 use App\Planner\Sources;
 use App\Planner\ToolBox;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -58,12 +59,15 @@ class BuildTripPlan implements ShouldQueue
                 'progress' => null,
             ])->save();
         } catch (Throwable $e) {
-            Log::error('Trip plan failed', ['trip' => $trip->id, 'error' => $e->getMessage()]);
+            // Keep why the plan was rejected (T-196), so a failure can be diagnosed later.
+            $problems = $e instanceof PlanRejected ? $e->problems : null;
+            Log::error('Trip plan failed', ['trip' => $trip->id, 'error' => $e->getMessage(), 'rejected' => $problems]);
             $trip->forceFill([
                 'status' => 'failed',
                 'error' => $e->getMessage(),
                 'evidence' => $tools->evidence ?: null,
                 'usage' => $builder?->usage(),
+                'checks' => $problems !== null ? ['rejected' => $problems] : null,
             ])->save();
         }
     }

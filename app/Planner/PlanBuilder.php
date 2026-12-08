@@ -4,7 +4,6 @@ namespace App\Planner;
 
 use App\Ai\ChatClient;
 use App\Ai\ChatRouter;
-use RuntimeException;
 
 /**
  * Builds a plan in two short stages, so a small, cheap model can do it (T-188):
@@ -206,9 +205,11 @@ class PlanBuilder
     private function composeUntilAccepted(?callable $onProgress): array
     {
         $extraData = 0;
+        $rejected = [];
         for ($round = 0; $round < (int) config('planner.max_compose_rounds', 4); $round++) {
             $msg = $this->ask(self::COMPOSE, $this->compose, 8192, keepIn: true);
             if ($msg === null) {
+                $rejected[] = ['round' => $round + 1, 'problems' => ['reply was not one valid JSON object']];
                 $this->compose[] = ['role' => 'user', 'content' => 'That was not one valid JSON object. Reply with exactly one JSON object {"plan": {...}}, keeping text fields short.'];
 
                 continue;
@@ -221,6 +222,7 @@ class PlanBuilder
                 continue;
             }
             if (! is_array($msg['plan'] ?? null)) {
+                $rejected[] = ['round' => $round + 1, 'problems' => [isset($msg['calls']) ? 'asked for more data again instead of writing the plan' : 'reply had no "plan"']];
                 $this->compose[] = ['role' => 'user', 'content' => 'Reply with the full {"plan": {...}} now.'];
 
                 continue;
@@ -234,10 +236,11 @@ class PlanBuilder
 
                 return $plan;
             }
+            $rejected[] = ['round' => $round + 1, 'problems' => array_slice($problems, 0, 25)];
             $this->compose[] = ['role' => 'user', 'content' => "The plan can't be used yet. Fix these and reply with the full corrected {\"plan\": ...}:\n- ".implode("\n- ", array_slice($problems, 0, 25))];
         }
 
-        throw new RuntimeException('The planner could not produce a plan that passes its own checks. Try a simpler or more specific request.');
+        throw new PlanRejected($rejected);
     }
 
     // ------------------------------------------------------------- plumbing
