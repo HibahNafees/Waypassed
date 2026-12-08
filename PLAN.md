@@ -45,14 +45,20 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 ## Phases (all $0 except Fire AI, capped at $2/month)
 **Phase 1 — prototype** (now)
 - [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (19 passing)
-- [ ] BLOCKED T-187: Fire's EdenAI models (gpt-4o-mini) return 502 upstream ("Insufficient custom token balance"),
+- [x] T-187 (closed 2026-12-08, fixed by going free-first): Fire's EdenAI models (gpt-4o-mini) return 502 upstream ("Insufficient custom token balance"),
       re-checked 2026-12-08 22:00 UTC: still down. Not billed. Fire is a third-party gateway: we can't fix it.
   - [x] Fallback (2026-12-08): `PLANNER_FALLBACK_MODELS` (comma list). A refused model is skipped for
         `PLANNER_MODEL_DOWN_SECONDS` (600) and the next one is tried; every attempt stays under the $2 cap.
         Off by default. Candidate: `qwen-3-8-27b` (Venice, works; ~3x input / ~5x output price of gpt-4o-mini,
         so ~$0.02/plan instead of ~$0.005) — needs owner OK because it changes spend.
   - [x] Free providers first (2026-12-08): Gemini, then Groq, then Fire. Keys in vault; each verified with a tiny request 2026-12-08 ($0).
-  - [ ] 5 real test trips on the free providers ($0), then check quality and the free limits per account
+  - [x] 5 real test trips 2026-12-08, all on free Gemini, $0 (Fire off for the runs). 4 plans, 1 failure.
+        Size per plan: 4-6 AI calls, 13k-90k input + 4k-12k output tokens. On paid gpt-4o-mini that would be
+        ~$0.01-0.03/plan, more than the old ~$0.005 estimate: another reason to stay free-first.
+        Gemini 3.5 Flash-Lite answered trips 2-5; trip 1 needed the 3.5 Flash backup (Lite overloaded).
+  - [ ] Plan quality before public beta: T-194 (timing fails shipped: after-dark stops, 23:00 dinner),
+        T-195 (thin plans pass: themed days with no matching stops, unchecked campgrounds, weekend -> 3 days),
+        T-196 (Grand Canyon + Sedona failed, reason not saved)
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 
 **Phase 2 — free public beta**
