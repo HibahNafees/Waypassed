@@ -70,6 +70,15 @@ return [
         'budget_timezone' => env('FIRE_BUDGET_TIMEZONE', 'America/New_York'),
     ],
 
+    // API keys from .env, read HERE so they survive `php artisan config:cache` (after which env() returns
+    // null anywhere outside config files: T-197). Keyed by env var name; Vault::get looks here first.
+    'env_keys' => [
+        'FIRE_API_KEY' => env('FIRE_API_KEY'),
+        'NPS_API_KEY' => env('NPS_API_KEY'),
+        'GEMINI_API_KEY' => env('GEMINI_API_KEY'),
+        'GROQ_API_KEY' => env('GROQ_API_KEY'),
+    ],
+
     // Read secrets from the devbox vault (firecontrol.ai_providers, peer auth) when env is empty.
     'vault_enabled' => (bool) env('VAULT_DB_ENABLED', false),
 

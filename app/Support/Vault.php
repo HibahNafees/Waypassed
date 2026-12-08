@@ -17,8 +17,15 @@ class Vault
 
     public static function get(string $slug, string $field, ?string $envName = null): ?string
     {
-        if ($envName !== null && ($v = env($envName)) !== null && $v !== '') {
-            return (string) $v;
+        if ($envName !== null) {
+            // Config first (works with config:cache, T-197); env() too, for values set at runtime (tests, CLI).
+            $v = config('planner.env_keys.'.$envName);
+            if (! is_string($v) || $v === '') {
+                $v = env($envName);
+            }
+            if (is_string($v) && $v !== '') {
+                return $v;
+            }
         }
         if (! config('planner.vault_enabled')) {
             return null;
