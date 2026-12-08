@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Planner;
+
+/**
+ * Turns the model's draft plan into a full plan using code, not the model (T-188):
+ * - each stop's `ref` (an id the model saw in the data) becomes coordinates, ids, url and source;
+ * - each day's driving is calculated (OSRM) over its stops in order;
+ * - each day's weather, sunrise and sunset are fetched for its date;
+ * - arrival times are pushed later where the drive makes them impossible.
+ * Facts a small model tends to get wrong are therefore never written by it.
+ */
+class PlanEnricher
+{
+    private const DEFAULT_MINUTES = [
+        'start' => 0, 'airport' => 0, 'park' => 120, 'hike' => 150, 'viewpoint' => 30, 'sight' => 60,
+        'restaurant' => 60, 'fuel' => 15, 'ev_charging' => 40, 'lodging' => 0, 'campground' => 0, 'other' => 30,
+    ];
+
+    /** @var list<string> */
+    private array $problems = [];
+
+    public function __construct(private ToolBox $tools) {}
+
+    /** @return array{0: array, 1: list<string>} [enriched plan, problems the model must fix] */
+    public function enrich(array $plan, ?string $startDate): array
+    {
+        $this->problems = [];
+        $days = is_array($plan['days'] ?? null) ? array_values($plan['days']) : [];
+        foreach ($days as $di => &$day) {
+            $label = 'Day '.($day['day'] ?? $di + 1);
+            $day['day'] = $di + 1;
+            $day['stops'] = array_values(array_filter(is_array($day['stops'] ?? null) ? $day['stops'] : [], 'is_array'));
+            foreach ($day['stops'] as $si => &$stop) {
+                $this->resolveStop($stop, "$label stop ".($si + 1).' ('.($stop['name'] ?? '?').')');
+            }
+            unset($stop);
+
+            if ($startDate !== null) {
+                $day['date'] = (new \DateTimeImmutable($startDate))->modify('+'.$di.' days')->format('Y-m-d');
+            } elseif (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($day['date'] ?? ''))) {
+                unset($day['date']);
+            }
+
+            $located = array_values(array_filter($day['stops'], fn ($s) => isset($s['lat'], $s['lon'])));
+            $legs = null;
+            unset($day['drive']);
+            if (count($located) === count($day['stops']) && count($located) >= 2) {
+                $r = $this->tools->call('drive_time', ['points' => array_map(fn ($s) => ['lat' => $s['lat'], 'lon' => $s['lon']], array_slice($located, 0, 25))]);
+                if ($r['error'] === null) {
+                    $legs = $r['data']['legs'];
+                    $day['drive'] = ['miles' => $r['data']['total_miles'], 'minutes' => $r['data']['total_minutes'], 'sources' => [$r['id']]];
+                } else {
+                    $this->problems[] = "$label: no drivable route between its stops ({$r['error']}). Choose stops reachable by road.";
+                }
+            }
+
+            unset($day['weather']);
+            if (isset($day['date']) && $located !== []) {
+                $anchor = collect($located)->first(fn ($s) => in_array($s['kind'] ?? '', ['park', 'hike', 'viewpoint'], true)) ?? $located[0];
+                $r = $this->tools->call('weather', ['lat' => round($anchor['lat'], 3), 'lon' => round($anchor['lon'], 3), 'start_date' => $day['date'], 'end_date' => $day['date']]);
+                if ($r['error'] === null && ($w = $r['data']['days'][0] ?? null)) {
+                    $day['weather'] = array_filter([
+                        'summary' => trim(sprintf('%s, high %s°F / low %s°F%s%s',
+                            ucfirst($w['conditions'] ?? 'weather'), $w['high_f'] ?? '?', $w['low_f'] ?? '?',
+                            isset($w['rain_chance_pct']) ? ", {$w['rain_chance_pct']}% chance of rain" : '',
+                            str_starts_with($r['data']['kind'], 'typical') ? ' (typical for the date, not a forecast)' : '')),
+                        'sunrise' => $w['sunrise'] ?? null,
+                        'sunset' => $w['sunset'] ?? null,
+                        'sources' => [$r['id']],
+                    ], fn ($v) => $v !== null);
+                }
+            }
+
+            $this->schedule($day['stops'], $legs);
+        }
+        unset($day);
+        $plan['days'] = $days;
+
+        $valid = fn ($ids) => array_values(array_filter((array) ($ids ?? []), fn ($id) => is_string($id) && isset($this->tools->evidence[$id])));
+        foreach ($plan['budget'] ?? [] as $i => $b) {
+            $plan['budget'][$i]['sources'] = $valid($b['sources'] ?? []);
+            if (($b['basis'] ?? '') !== 'sourced' || $plan['budget'][$i]['sources'] === []) {
+                $plan['budget'][$i]['basis'] = 'estimate';
+            }
+        }
+        foreach ($plan['tips'] ?? [] as $i => $t) {
+            $plan['tips'][$i] = is_array($t) ? ['text' => (string) ($t['text'] ?? ''), 'sources' => $valid($t['sources'] ?? [])] : ['text' => (string) $t, 'sources' => []];
+        }
+
+        return [$plan, $this->problems];
+    }
+
+    private function resolveStop(array &$stop, string $where): void
+    {
+        $stop['kind'] = in_array($stop['kind'] ?? '', PlanSchema::STOP_KINDS, true) ? $stop['kind'] : 'other';
+        $ref = trim((string) ($stop['ref'] ?? ''));
+        // Coordinates, ids, links and sources only ever come from the data, never from the model.
+        unset($stop['lat'], $stop['lon'], $stop['sources'], $stop['url'], $stop['nps_id'], $stop['osm_ref'], $stop['park_code']);
+        if ($ref === '') {
+            $this->problems[] = "$where has no ref: every stop must use a ref from the DATA.";
+
+            return;
+        }
+        $hit = $this->find($ref);
+        if ($hit === null) {
+            $this->problems[] = "$where: ref \"$ref\" is not in the DATA (or has no location). Use a ref exactly as listed.";
+
+            return;
+        }
+        $stop = array_merge($stop, $hit);
+        if (in_array($stop['kind'], ['restaurant', 'fuel', 'ev_charging', 'lodging'], true) && empty($stop['osm_ref'])) {
+            $this->problems[] = "$where is a {$stop['kind']}: use a place ref (like N123 or W456) from nearby_places.";
+        }
+        if ($stop['kind'] === 'hike' && empty($stop['nps_id']) && empty($stop['osm_ref'])) {
+            $this->problems[] = "$where is a hike: use a things_to_do ref from park_details.";
+        }
+    }
+
+    /** @return array<string, mixed>|null fields to merge into the stop */
+    private function find(string $ref): ?array
+    {
+        foreach ($this->tools->evidence as $id => $e) {
+            $data = $e['data'];
+            switch ($e['tool']) {
+                case 'geocode':
+                    if ($ref === $id || preg_match('/^'.preg_quote($id, '/').'#(\d+)$/', $ref, $m)) {
+                        $r = $data[(int) ($m[1] ?? 0)] ?? null;
+
+                        return $r ? ['lat' => $r['lat'], 'lon' => $r['lon'], 'sources' => [$id]] : null;
+                    }
+                    break;
+                case 'nearby_places':
+                    foreach ($data as $p) {
+                        if (($p['osm_ref'] ?? null) === $ref) {
+                            return array_filter(['lat' => $p['lat'], 'lon' => $p['lon'], 'osm_ref' => $ref, 'url' => $p['website'] ?? null, 'sources' => [$id]]);
+                        }
+                    }
+                    break;
+                case 'park_details':
+                    $code = $data['park_code'];
+                    if ($ref === $code) {
+                        return ['lat' => $data['lat'], 'lon' => $data['lon'], 'park_code' => $code, 'sources' => [$id]];
+                    }
+                    if (preg_match('/^camp:'.preg_quote($code, '/').':(\d+)$/', $ref, $m)) {
+                        $c = $data['campgrounds'][(int) $m[1]] ?? null;
+
+                        return $c && $c['lat'] !== null ? array_filter(['lat' => $c['lat'], 'lon' => $c['lon'], 'park_code' => $code, 'url' => $c['reservation_url'] ?? null, 'sources' => [$id]]) : null;
+                    }
+                    foreach ($data['things_to_do'] ?? [] as $t) {
+                        if ($t['id'] === $ref) {
+                            return $t['lat'] === null ? null
+                                : ['lat' => $t['lat'], 'lon' => $t['lon'], 'park_code' => $code, 'nps_id' => $t['id'], 'url' => $t['url'] ?? null, 'sources' => [$id]];
+                        }
+                    }
+                    break;
+            }
+        }
+
+        return null;
+    }
+
+    /** Fill missing durations and arrival times; never let a stop start before the drive allows (OSRM + 10%, 5-min steps). */
+    private function schedule(array &$stops, ?array $legs): void
+    {
+        $prevLeave = null;
+        foreach ($stops as $i => &$s) {
+            $s['minutes'] = isset($s['minutes']) && is_numeric($s['minutes']) ? max(0, (int) $s['minutes']) : self::DEFAULT_MINUTES[$s['kind']];
+            $wanted = self::toMinutes($s['arrive'] ?? null);
+            if ($prevLeave === null) {
+                $arrive = $wanted ?? 8 * 60;
+            } else {
+                $leg = $legs[$i - 1]['minutes'] ?? null;
+                $earliest = $leg === null ? $prevLeave : $prevLeave + (int) (ceil($leg * 1.1 / 5) * 5);
+                $arrive = max($wanted ?? $earliest, $earliest);
+            }
+            $s['arrive'] = sprintf('%02d:%02d', intdiv($arrive, 60) % 24, $arrive % 60);
+            $prevLeave = $arrive + $s['minutes'];
+        }
+    }
+
+    private static function toMinutes(mixed $hhmm): ?int
+    {
+        return is_string($hhmm) && preg_match('/^(\d{1,2}):(\d{2})$/', trim($hhmm), $m) ? (int) $m[1] * 60 + (int) $m[2] : null;
+    }
+}

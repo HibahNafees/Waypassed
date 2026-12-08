@@ -1,0 +1,294 @@
+<?php
+
+namespace App\Planner;
+
+use App\Ai\ChatClient;
+use App\Ai\FireClient;
+use RuntimeException;
+
+/**
+ * Builds a plan in two short stages, so a small, cheap model can do it (T-188):
+ *
+ * 1. RESEARCH (1-3 calls, small prompt): the model asks for data in batches. Code adds the
+ *    obvious follow-ups itself: every park_details also fetches nearby food, fuel and lodging,
+ *    plus the weather for the trip dates. The model sees short digests, not raw results.
+ * 2. COMPOSE (usually 1 call): the model gets the request and all digests and writes the plan,
+ *    naming each stop by its ref. PlanEnricher (code) fills coordinates, links, drive times,
+ *    weather and feasible arrival times from the data. Problems go back for a repair round.
+ *
+ * Fire's chat endpoint is text-only, so both stages use a small JSON protocol.
+ * Fact-check failures go back into the compose conversation (fix()).
+ */
+class PlanBuilder
+{
+    private const MAX_CALLS_PER_TURN = 12;
+
+    private const AUTO_PLACES = [['restaurant', 25], ['fuel', 30], ['motel', 30], ['hotel', 30]];
+
+    private const RESEARCH = <<<'TXT'
+    You gather data for a trip planner. You do NOT write the plan now: ask for the data needed to plan the trip well.
+
+    TOOLS
+    - geocode {"query"}: coordinates of the start city, airports, towns, landmarks (anywhere in the world).
+    - search_parks {"query"?, "state_code"?}: find US National Park Service sites and their park codes.
+    - park_details {"park_code"}: official hikes and things to do, fees, hours, campgrounds and CURRENT alerts.
+      It also returns nearby restaurants, gas and lodging, and the weather for the trip dates, so don't ask for those separately for the same park.
+    - nearby_places {"lat","lon","kind","radius_km"?}: kind is one of: restaurant, fast_food, cafe, fuel, ev_charging, hotel, motel, campground, viewpoint, attraction, museum, supermarket.
+    - drive_time {"points": [{"lat","lon"}, ...]}: driving time between points, in order.
+    - weather {"lat","lon","start_date","end_date"}: forecast up to 15 days ahead, otherwise typical weather.
+    If you already know a park code (e.g. zion, brca, arch, cany, care, grca, yose, acad, yell), call park_details directly.
+
+    Reply with exactly ONE JSON object and nothing else.
+    First reply: {"trip": {"days": <number of days>, "start_date": "YYYY-MM-DD" or null}, "calls": [{"tool": "...", "input": {...}}, ...]}
+    Ask for everything you can in ONE reply (up to 12 calls). Usually one or two replies are enough.
+    When you have enough data to plan (start point located, parks or sights detailed, food/gas/lodging near where the traveler sleeps): {"ready": true}
+    TXT;
+
+    private const COMPOSE = <<<'TXT'
+    You write the day-by-day plan for a trip planner, using ONLY the DATA given (tool results with source ids S1, S2, ...).
+    Rules:
+    - Every stop names a `ref` copied exactly from the DATA: a geocode ref (like "S1#0"), a park code (like "zion"), a things_to_do ref (a long id), a campground ref (like "camp:zion:0"), or a place ref from nearby places (like "N12345" or "W678").
+      Never invent a place. Coordinates, links, drive times and weather are filled in by code from your refs: don't write them.
+    - Follow the traveler's wishes: time per stop, hike difficulty, driving limits, food style, budget.
+    - Never schedule a trail, road or area that an alert says is closed; put important alert cautions in tips, citing the park's source id.
+    - Each day: start point first, then stops in visiting order, then the overnight stop (lodging or campground). Day 1 starts at the trip's start point.
+    - `arrive` is the planned time (HH:MM); for the first stop it is the departure time. Code moves times later if the drive needs it.
+    - Give `minutes` for each stop. Food and lodging: where useful, give a "cheapest" and a "popular" pick.
+    - Flights, hotel prices, rental cars, permits you can't confirm from the DATA: list them in `unverified` and mention them in `scope_note`. Never state such facts as true.
+    - Budget lines: basis "sourced" only when the price is in the DATA (cite its source id, e.g. a park fee); otherwise basis "estimate".
+    - If the request is too big for one trip, say so in scope_note, plan the first sensible part, and suggest how to split the rest.
+
+    Reply with exactly ONE JSON object and nothing else. Keep text fields short.
+    {"plan": {
+      "title": "...", "summary": "2-3 sentences", "scope_note": "...",
+      "days": [{"day": 1, "title": "...", "stops": [
+        {"ref": "...", "name": "...", "kind": "start|airport|park|hike|viewpoint|sight|restaurant|fuel|ev_charging|lodging|campground|other",
+         "arrive": "HH:MM", "minutes": 60, "details": "what to do / why it fits", "difficulty": "easy|moderate|strenuous (hikes only)",
+         "pick": "cheapest|popular (food/lodging only)", "cost_usd": 0}
+      ], "skip_if_short": ["..."]}],
+      "budget": [{"item": "...", "cheapest_usd": 0, "popular_usd": 0, "basis": "sourced|estimate", "sources": ["S3"]}],
+      "tips": [{"text": "...", "sources": ["S3"]}],
+      "unverified": ["..."]
+    }}
+    If you truly need more data first, reply {"calls": [...]} using the same tools as listed in the DATA (geocode, nearby_places, park_details, drive_time, weather), then write the plan.
+    TXT;
+
+    /** @var list<array{role: string, content: string}> */
+    private array $compose = [];
+
+    private array $usage = ['input' => 0, 'output' => 0, 'requests' => 0, 'usd' => 0.0];
+
+    private ChatClient $client;
+
+    private ?string $startDate = null;
+
+    private ?int $days = null;
+
+    /** Season the model picked when the traveler gave no date: only used for typical weather. */
+    private ?string $weatherStart = null;
+
+    public function __construct(private ToolBox $tools, ?ChatClient $client = null, private ?int $tripId = null)
+    {
+        $this->client = $client ?? new FireClient;
+    }
+
+    /** First build. Returns the accepted plan. */
+    public function build(string $request, ?string $startDate, int $travelers, ?callable $onProgress = null): array
+    {
+        $this->startDate = $startDate;
+        $context = 'Today is '.now()->toDateString().'. Travelers: '.$travelers.'.'
+            .($startDate ? " Trip starts on $startDate." : ' No start date given: pick a sensible season and say which in the summary.');
+
+        $this->research("$context\n\nTrip request:\n$request", $onProgress);
+
+        $onProgress && $onProgress('Writing the plan');
+        $data = array_map(fn ($id, $e) => Digest::of($id, $e['tool'], $e['data'], $e['input']), array_keys($this->tools->evidence), $this->tools->evidence);
+        $this->compose = [['role' => 'user', 'content' => "$context\n\nTrip request:\n$request\n\nDATA:\n".self::json($data)]];
+
+        return $this->composeUntilAccepted($onProgress);
+    }
+
+    /** Send fact-check failures back and get a corrected plan. */
+    public function fix(array $failures, ?callable $onProgress = null): array
+    {
+        $this->tools->submittedPlan = null;
+        $this->compose[] = ['role' => 'user', 'content' => "The fact checker re-checked the plan against live sources. These items failed:\n- "
+            .implode("\n- ", $failures)
+            ."\n\nReplace or correct each one with another ref from the DATA (or ask for more data with {\"calls\": [...]}), keep everything else, and reply with the full corrected {\"plan\": ...}."];
+
+        return $this->composeUntilAccepted($onProgress);
+    }
+
+    public function usage(): array
+    {
+        return $this->usage;
+    }
+
+    // ------------------------------------------------------------- research
+
+    private function research(string $request, ?callable $onProgress): void
+    {
+        $messages = [['role' => 'user', 'content' => $request]];
+        $rounds = (int) config('planner.max_research_rounds', 3);
+        for ($round = 0; $round < $rounds; $round++) {
+            $msg = $this->ask(self::RESEARCH, $messages, 1500);
+            if ($msg === null) {
+                $messages[] = ['role' => 'user', 'content' => 'Reply with exactly one JSON object: {"calls": [...]} or {"ready": true}.'];
+
+                continue;
+            }
+            if (is_array($msg['trip'] ?? null)) {
+                $this->days ??= isset($msg['trip']['days']) && is_numeric($msg['trip']['days']) ? max(1, min(16, (int) $msg['trip']['days'])) : null;
+                $d = $msg['trip']['start_date'] ?? null;
+                if ($this->startDate === null && is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d >= now()->toDateString()) {
+                    $this->weatherStart ??= $d;
+                }
+            }
+            $calls = is_array($msg['calls'] ?? null) ? array_values($msg['calls']) : [];
+            $results = $calls === [] ? [] : $this->runCalls($calls, $onProgress);
+            if ($calls === [] || ! empty($msg['ready'])) {
+                return;
+            }
+            $messages[] = ['role' => 'user', 'content' => "Results:\n".self::json($results)."\n\nAsk for anything still missing in one reply, or reply {\"ready\": true}."];
+        }
+    }
+
+    /** Run a batch of tool calls (plus automatic follow-ups) and return their digests. */
+    private function runCalls(array $calls, ?callable $onProgress): array
+    {
+        $results = [];
+        foreach (array_slice($calls, 0, self::MAX_CALLS_PER_TURN) as $call) {
+            $name = is_array($call) ? (string) ($call['tool'] ?? '') : '';
+            $input = is_array($call['input'] ?? null) ? $call['input'] : [];
+            $onProgress && $onProgress(self::describe($name, $input));
+            $r = $this->tools->call($name, $input);
+            if ($r['error'] !== null) {
+                $results[] = ['tool' => $name, 'input' => $input, 'error' => $r['error']];
+
+                continue;
+            }
+            $results[] = Digest::of($r['id'], $name, $r['data'], $input);
+            if ($name === 'park_details') {
+                array_push($results, ...$this->parkFollowUps($r['data'], $onProgress));
+            }
+        }
+
+        return $results;
+    }
+
+    /** Food, fuel, lodging and weather around a park: fetched by code, so the model needn't spend a round on them. */
+    private function parkFollowUps(array $park, ?callable $onProgress): array
+    {
+        $out = [];
+        $onProgress && $onProgress('Finding food, gas and lodging near '.$park['name']);
+        foreach (self::AUTO_PLACES as [$kind, $km]) {
+            $in = ['lat' => round($park['lat'], 4), 'lon' => round($park['lon'], 4), 'kind' => $kind, 'radius_km' => $km];
+            $r = $this->tools->call('nearby_places', $in);
+            if ($r['error'] === null && $r['data'] !== []) {
+                $out[] = Digest::of($r['id'], 'nearby_places', $r['data'], $in) + ['near' => $park['name']];
+            }
+        }
+        $start = $this->startDate ?? $this->weatherStart;
+        if ($start !== null) {
+            $end = (new \DateTimeImmutable($start))->modify('+'.(min($this->days ?? 3, 16) - 1).' days')->format('Y-m-d');
+            $in = ['lat' => round($park['lat'], 3), 'lon' => round($park['lon'], 3), 'start_date' => $start, 'end_date' => $end];
+            $r = $this->tools->call('weather', $in);
+            if ($r['error'] === null) {
+                $out[] = Digest::of($r['id'], 'weather', $r['data'], $in) + ['near' => $park['name']];
+            }
+        }
+
+        return $out;
+    }
+
+    // -------------------------------------------------------------- compose
+
+    private function composeUntilAccepted(?callable $onProgress): array
+    {
+        $extraData = 0;
+        for ($round = 0; $round < (int) config('planner.max_compose_rounds', 4); $round++) {
+            $msg = $this->ask(self::COMPOSE, $this->compose, 8192, keepIn: true);
+            if ($msg === null) {
+                $this->compose[] = ['role' => 'user', 'content' => 'That was not one valid JSON object. Reply with exactly one JSON object {"plan": {...}}, keeping text fields short.'];
+
+                continue;
+            }
+            if (! isset($msg['plan']) && is_array($msg['calls'] ?? null) && $extraData < 2) {
+                $extraData++;
+                $results = $this->runCalls(array_values($msg['calls']), $onProgress);
+                $this->compose[] = ['role' => 'user', 'content' => "More DATA:\n".self::json($results)."\n\nNow reply with the full {\"plan\": ...}."];
+
+                continue;
+            }
+            if (! is_array($msg['plan'] ?? null)) {
+                $this->compose[] = ['role' => 'user', 'content' => 'Reply with the full {"plan": {...}} now.'];
+
+                continue;
+            }
+
+            $onProgress && $onProgress('Adding drive times, weather and sources');
+            [$plan, $problems] = (new PlanEnricher($this->tools))->enrich($msg['plan'], $this->startDate);
+            $problems = array_values(array_unique(array_merge($problems, PlanSchema::validate($plan, $this->tools->evidence))));
+            if ($problems === []) {
+                $this->tools->submittedPlan = $plan;
+
+                return $plan;
+            }
+            $this->compose[] = ['role' => 'user', 'content' => "The plan can't be used yet. Fix these and reply with the full corrected {\"plan\": ...}:\n- ".implode("\n- ", array_slice($problems, 0, 25))];
+        }
+
+        throw new RuntimeException('The planner could not produce a plan that passes its own checks. Try a simpler or more specific request.');
+    }
+
+    // ------------------------------------------------------------- plumbing
+
+    /** One model call. Appends the reply to $messages when $keepIn (compose keeps its history). */
+    private function ask(string $system, array &$messages, int $maxTokens, bool $keepIn = true): ?array
+    {
+        $reply = $this->client->chat($system, $messages, $maxTokens, $this->tripId);
+        $this->usage['requests']++;
+        $this->usage['input'] += $reply['input'];
+        $this->usage['output'] += $reply['output'];
+        $this->usage['usd'] = round($this->usage['usd'] + $reply['usd'], 6);
+        if ($keepIn) {
+            $messages[] = ['role' => 'assistant', 'content' => $reply['content'] !== '' ? $reply['content'] : '{}'];
+        }
+
+        return self::parse($reply['content']);
+    }
+
+    /** Lenient JSON reader: tolerates code fences or a stray sentence around the object. */
+    public static function parse(string $text): ?array
+    {
+        $text = trim((string) preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($text)));
+        $decoded = json_decode($text, true);
+        if (! is_array($decoded)) {
+            $start = strpos($text, '{');
+            $end = strrpos($text, '}');
+            if ($start === false || $end === false || $end <= $start) {
+                return null;
+            }
+            $decoded = json_decode(substr($text, $start, $end - $start + 1), true);
+        }
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private static function json(mixed $v): string
+    {
+        return json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    private static function describe(string $tool, array $in): string
+    {
+        return match ($tool) {
+            'geocode' => 'Finding '.($in['query'] ?? 'a place'),
+            'search_parks' => 'Searching parks '.trim(($in['query'] ?? '').' '.($in['state_code'] ?? '')),
+            'park_details' => 'Reading park data and alerts for '.($in['park_code'] ?? ''),
+            'drive_time' => 'Calculating drive times',
+            'weather' => 'Checking weather',
+            'nearby_places' => 'Finding '.str_replace('_', ' ', $in['kind'] ?? 'places').' nearby',
+            default => 'Working',
+        };
+    }
+}

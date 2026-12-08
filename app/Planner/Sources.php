@@ -1,0 +1,386 @@
+<?php
+
+namespace App\Planner;
+
+use App\Support\Vault;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/**
+ * Every live data source the planner may use. Each method returns
+ * ['url' => public source URL (no keys), 'data' => normalized array].
+ *
+ * $fresh = true bypasses the cache: the fact checker uses it so a check
+ * never passes on stale data.
+ */
+class Sources
+{
+    private const NPS = 'https://developer.nps.gov/api/v1';
+    private const OSRM = 'https://router.project-osrm.org';
+    private const NOMINATIM = 'https://nominatim.openstreetmap.org';
+
+    /** Nominatim usage policy: at most 1 request per second. */
+    private static float $lastNominatim = 0.0;
+
+    public function __construct(private bool $fresh = false) {}
+
+    public function fresh(): self
+    {
+        return new self(true);
+    }
+
+    // ---------------------------------------------------------------- places
+
+    public function geocode(string $query): array
+    {
+        $params = ['q' => $query, 'format' => 'jsonv2', 'limit' => 3, 'addressdetails' => 0];
+        $rows = $this->remember('geo:'.md5($query), 86400 * 30, fn () => $this->nominatim('/search', $params));
+
+        return [
+            'url' => self::NOMINATIM.'/search?'.http_build_query($params),
+            'data' => array_map(fn ($r) => [
+                'name' => $r['display_name'] ?? null,
+                'lat' => (float) $r['lat'],
+                'lon' => (float) $r['lon'],
+                'kind' => ($r['category'] ?? '').'/'.($r['type'] ?? ''),
+                'osm_ref' => self::osmRef($r),
+            ], $rows),
+        ];
+    }
+
+    /** Places near a point, from OpenStreetMap. $kind is an amenity/tourism value. */
+    public function nearby(float $lat, float $lon, string $kind, float $radiusKm = 15, int $limit = 8): array
+    {
+        $tag = self::PLACE_KINDS[$kind] ?? throw new RuntimeException("Unknown place kind '$kind'. Use one of: ".implode(', ', array_keys(self::PLACE_KINDS)));
+        $dLat = $radiusKm / 111.0;
+        $dLon = $radiusKm / (111.0 * max(cos(deg2rad($lat)), 0.1));
+        // Nominatim takes only `amenity` as a structured filter; other categories need the
+        // special-phrase form "[tourism=motel]" in q (a bare tourism=... param is rejected with 400).
+        $params = [
+            ...($tag[0] === 'amenity' ? ['amenity' => $tag[1]] : ['q' => "[{$tag[0]}={$tag[1]}]"]),
+            'format' => 'jsonv2', 'limit' => min($limit, 20), 'bounded' => 1, 'extratags' => 1,
+            'viewbox' => implode(',', array_map(fn ($v) => round($v, 4), [$lon - $dLon, $lat + $dLat, $lon + $dLon, $lat - $dLat])),
+        ];
+        $rows = $this->remember('near:'.md5(json_encode($params)), 86400 * 7, fn () => $this->nominatim('/search', $params));
+
+        return [
+            'url' => self::NOMINATIM.'/search?'.http_build_query($params),
+            'data' => array_values(array_map(fn ($r) => self::place($r, $lat, $lon),
+                array_filter($rows, fn ($r) => ($r['category'] ?? null) === $tag[0] && ($r['type'] ?? null) === $tag[1]))),
+        ];
+    }
+
+    /** Re-read specific OSM objects (e.g. "N6482728685"); missing ones are absent from the result. */
+    public function lookupOsm(array $refs): array
+    {
+        $refs = array_values(array_unique(array_filter($refs)));
+        if ($refs === []) {
+            return ['url' => null, 'data' => []];
+        }
+        $params = ['osm_ids' => implode(',', $refs), 'format' => 'jsonv2', 'extratags' => 1];
+        $rows = $this->remember('osm:'.md5($params['osm_ids']), 86400, fn () => $this->nominatim('/lookup', $params));
+        $out = [];
+        foreach ($rows as $r) {
+            $out[self::osmRef($r)] = self::place($r);
+        }
+
+        return ['url' => self::NOMINATIM.'/lookup?'.http_build_query($params), 'data' => $out];
+    }
+
+    public const PLACE_KINDS = [
+        'restaurant' => ['amenity', 'restaurant'],
+        'fast_food' => ['amenity', 'fast_food'],
+        'cafe' => ['amenity', 'cafe'],
+        'fuel' => ['amenity', 'fuel'],
+        'ev_charging' => ['amenity', 'charging_station'],
+        'hotel' => ['tourism', 'hotel'],
+        'motel' => ['tourism', 'motel'],
+        'campground' => ['tourism', 'camp_site'],
+        'viewpoint' => ['tourism', 'viewpoint'],
+        'attraction' => ['tourism', 'attraction'],
+        'museum' => ['tourism', 'museum'],
+        'supermarket' => ['shop', 'supermarket'],
+    ];
+
+    // ------------------------------------------------------------- NPS parks
+
+    public function searchParks(?string $query = null, ?string $stateCode = null): array
+    {
+        $params = array_filter(['q' => $query, 'stateCode' => $stateCode, 'limit' => 20,
+            'fields' => '', 'sort' => '-relevanceScore']);
+        $json = $this->remember('nps:search:'.md5(json_encode($params)), 86400 * 7, fn () => $this->nps('/parks', $params));
+
+        return [
+            'url' => self::NPS.'/parks?'.http_build_query($params),
+            'data' => array_map(fn ($p) => [
+                'park_code' => $p['parkCode'],
+                'name' => $p['fullName'],
+                'designation' => $p['designation'],
+                'states' => $p['states'],
+                'lat' => (float) $p['latitude'],
+                'lon' => (float) $p['longitude'],
+                'url' => $p['url'],
+            ], $json['data'] ?? []),
+        ];
+    }
+
+    /** Park facts, fees, hours, hikes and other things to do, campgrounds, and CURRENT alerts. */
+    public function parkDetails(string $parkCode): array
+    {
+        $parkCode = strtolower($parkCode);
+        $park = $this->remember("nps:park:$parkCode", 86400 * 7, fn () => $this->nps('/parks', ['parkCode' => $parkCode]))['data'][0]
+            ?? throw new RuntimeException("No NPS park with code '$parkCode'.");
+        $todo = $this->remember("nps:todo:$parkCode", 86400 * 7, fn () => $this->nps('/thingstodo', ['parkCode' => $parkCode, 'limit' => 60]));
+        $camps = $this->remember("nps:camp:$parkCode", 86400 * 7, fn () => $this->nps('/campgrounds', ['parkCode' => $parkCode, 'limit' => 30]));
+
+        return [
+            'url' => $park['url'],
+            'data' => [
+                'park_code' => $parkCode,
+                'name' => $park['fullName'],
+                'lat' => (float) $park['latitude'],
+                'lon' => (float) $park['longitude'],
+                'states' => $park['states'],
+                'entrance_fees' => array_map(fn ($f) => ['title' => $f['title'], 'cost_usd' => (float) $f['cost']], $park['entranceFees'] ?? []),
+                'hours' => array_map(fn ($h) => ['name' => $h['name'], 'description' => self::clip($h['description'], 300)], $park['operatingHours'] ?? []),
+                'weather_info' => self::clip($park['weatherInfo'] ?? '', 400),
+                'things_to_do' => array_map(fn ($t) => [
+                    'id' => $t['id'],
+                    'title' => $t['title'],
+                    'activities' => array_column($t['activities'] ?? [], 'name'),
+                    'duration' => $t['duration'] ?: null,
+                    'season' => $t['season'] ?? [],
+                    'reservation_required' => ($t['isReservationRequired'] ?? 'false') === 'true',
+                    'lat' => $t['latitude'] !== '' ? (float) $t['latitude'] : null,
+                    'lon' => $t['longitude'] !== '' ? (float) $t['longitude'] : null,
+                    'summary' => self::clip($t['shortDescription'] ?? '', 280),
+                    'url' => $t['url'],
+                ], $todo['data'] ?? []),
+                'campgrounds' => array_map(fn ($c) => [
+                    'name' => $c['name'],
+                    'lat' => $c['latitude'] !== '' ? (float) $c['latitude'] : null,
+                    'lon' => $c['longitude'] !== '' ? (float) $c['longitude'] : null,
+                    'reservation_url' => $c['reservationUrl'] ?: null,
+                    'reservation_info' => self::clip($c['reservationInfo'] ?? '', 200),
+                    'fees' => array_map(fn ($f) => ['title' => $f['title'], 'cost_usd' => (float) $f['cost']], $c['fees'] ?? []),
+                ], $camps['data'] ?? []),
+                'alerts' => $this->parkAlerts($parkCode)['data'],
+            ],
+        ];
+    }
+
+    public function parkAlerts(string $parkCode): array
+    {
+        $parkCode = strtolower($parkCode);
+        // Alerts change daily: short cache, and none at all when checking.
+        $json = $this->remember("nps:alerts:$parkCode", 3600, fn () => $this->nps('/alerts', ['parkCode' => $parkCode, 'limit' => 50]));
+
+        return [
+            'url' => "https://www.nps.gov/$parkCode/planyourvisit/conditions.htm",
+            'data' => array_map(fn ($a) => [
+                'category' => $a['category'],
+                'title' => $a['title'],
+                'description' => self::clip($a['description'], 400),
+                'url' => $a['url'] ?: null,
+            ], $json['data'] ?? []),
+        ];
+    }
+
+    // ---------------------------------------------------------------- routing
+
+    /**
+     * Driving legs between consecutive points. Each point: ['lat' => , 'lon' => ].
+     * With $geometry, also returns the route line (lon,lat pairs) for maps and GPX.
+     */
+    public function drive(array $points, bool $geometry = false): array
+    {
+        if (count($points) < 2 || count($points) > 25) {
+            throw new RuntimeException('drive needs between 2 and 25 points.');
+        }
+        $coords = implode(';', array_map(fn ($p) => round((float) $p['lon'], 5).','.round((float) $p['lat'], 5), $points));
+        $query = $geometry ? 'overview=full&geometries=geojson' : 'overview=false';
+        $url = self::OSRM."/route/v1/driving/$coords?$query";
+        $json = $this->remember('osrm:'.md5($url), 86400 * 7, fn () => $this->http()->get($url)->throw()->json());
+        if (($json['code'] ?? '') !== 'Ok') {
+            throw new RuntimeException('No drivable route: '.($json['message'] ?? $json['code'] ?? 'unknown'));
+        }
+        $route = $json['routes'][0];
+        $data = [
+            'total_miles' => round($route['distance'] / 1609.344, 1),
+            'total_minutes' => (int) round($route['duration'] / 60),
+            'legs' => array_map(fn ($l) => [
+                'miles' => round($l['distance'] / 1609.344, 1),
+                'minutes' => (int) round($l['duration'] / 60),
+            ], $route['legs']),
+            'note' => 'Drive times are free-flow estimates (OSRM, OpenStreetMap roads); real trips run 10-20% longer with stops and traffic.',
+        ];
+        if ($geometry) {
+            $data['line'] = $route['geometry']['coordinates'];
+        }
+
+        return ['url' => $url, 'data' => $data];
+    }
+
+    // ---------------------------------------------------------------- weather
+
+    /** Forecast when the dates are within 15 days; otherwise the same dates last year, labeled as typical. */
+    public function weather(float $lat, float $lon, string $startDate, string $endDate): array
+    {
+        $start = new \DateTimeImmutable($startDate);
+        $end = new \DateTimeImmutable($endDate);
+        $today = new \DateTimeImmutable('today');
+        $forecast = $end <= $today->modify('+15 days') && $start >= $today;
+        if (! $forecast) {
+            $start = $start->modify('-1 year');
+            $end = $end->modify('-1 year');
+            while ($end >= $today) {
+                $start = $start->modify('-1 year');
+                $end = $end->modify('-1 year');
+            }
+        }
+        $base = $forecast ? 'https://api.open-meteo.com/v1/forecast' : 'https://archive-api.open-meteo.com/v1/archive';
+        $daily = $forecast
+            ? 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,wind_speed_10m_max,sunrise,sunset'
+            : 'temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code,wind_speed_10m_max,sunrise,sunset';
+        $url = $base.'?'.http_build_query([
+            'latitude' => round($lat, 3), 'longitude' => round($lon, 3), 'daily' => $daily,
+            'temperature_unit' => 'fahrenheit', 'wind_speed_unit' => 'mph', 'precipitation_unit' => 'inch',
+            'timezone' => 'auto', 'start_date' => $start->format('Y-m-d'), 'end_date' => $end->format('Y-m-d'),
+        ]);
+        $json = $this->remember('wx:'.md5($url), $forecast ? 3 * 3600 : 86400 * 30, fn () => $this->http()->get($url)->throw()->json());
+        $d = $json['daily'];
+        $days = [];
+        foreach ($d['time'] as $i => $date) {
+            $days[] = array_filter([
+                'date' => $date,
+                'high_f' => $d['temperature_2m_max'][$i] ?? null,
+                'low_f' => $d['temperature_2m_min'][$i] ?? null,
+                'rain_chance_pct' => $d['precipitation_probability_max'][$i] ?? null,
+                'precip_in' => $d['precipitation_sum'][$i] ?? null,
+                'max_wind_mph' => $d['wind_speed_10m_max'][$i] ?? null,
+                'conditions' => self::WMO[$d['weather_code'][$i] ?? -1] ?? null,
+                'sunrise' => substr($d['sunrise'][$i] ?? '', 11),
+                'sunset' => substr($d['sunset'][$i] ?? '', 11),
+            ], fn ($v) => $v !== null && $v !== '');
+        }
+
+        return ['url' => $url, 'data' => [
+            'kind' => $forecast ? 'forecast' : 'typical (same dates in '.$start->format('Y').', not a forecast)',
+            'timezone' => $json['timezone'] ?? null,
+            'days' => $days,
+        ]];
+    }
+
+    private const WMO = [0 => 'clear', 1 => 'mostly clear', 2 => 'partly cloudy', 3 => 'overcast', 45 => 'fog', 48 => 'fog',
+        51 => 'light drizzle', 53 => 'drizzle', 55 => 'heavy drizzle', 61 => 'light rain', 63 => 'rain', 65 => 'heavy rain',
+        66 => 'freezing rain', 67 => 'freezing rain', 71 => 'light snow', 73 => 'snow', 75 => 'heavy snow', 77 => 'snow grains',
+        80 => 'showers', 81 => 'showers', 82 => 'violent showers', 85 => 'snow showers', 86 => 'snow showers',
+        95 => 'thunderstorm', 96 => 'thunderstorm with hail', 99 => 'thunderstorm with hail'];
+
+    // ---------------------------------------------------------------- links
+
+    /** True when the URL answers with a non-error status. */
+    public function linkWorks(string $url): bool
+    {
+        try {
+            $r = $this->http()->withOptions(['allow_redirects' => ['max' => 5]])->head($url);
+            if ($r->status() === 405 || $r->status() === 403) {
+                $r = $this->http()->withOptions(['allow_redirects' => ['max' => 5]])->get($url);
+            }
+
+            return $r->status() < 400;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------- plumbing
+
+    private function http(): PendingRequest
+    {
+        return Http::withUserAgent(config('planner.user_agent'))->acceptJson()->timeout(30)->retry(2, 1500, throw: false);
+    }
+
+    private function nps(string $path, array $params): array
+    {
+        $key = Vault::get('nps', 'api_key', 'NPS_API_KEY') ?? 'DEMO_KEY';
+        $r = $this->http()->get(self::NPS.$path, $params + ['api_key' => $key]);
+        if ($r->status() === 429) {
+            throw new RuntimeException('NPS API rate limit reached'.($key === 'DEMO_KEY' ? ' (using DEMO_KEY: add a free NPS key to the vault)' : '').'.');
+        }
+
+        return $r->throw()->json();
+    }
+
+    private function nominatim(string $path, array $params): array
+    {
+        $wait = 1.05 - (microtime(true) - self::$lastNominatim);
+        if ($wait > 0) {
+            usleep((int) ($wait * 1e6));
+        }
+        try {
+            return $this->http()->get(self::NOMINATIM.$path, $params)->throw()->json() ?? [];
+        } finally {
+            self::$lastNominatim = microtime(true);
+        }
+    }
+
+    private function remember(string $key, int $ttl, \Closure $fetch): mixed
+    {
+        if ($this->fresh) {
+            $value = $fetch();
+            Cache::put($key, $value, $ttl);
+
+            return $value;
+        }
+
+        return Cache::remember($key, $ttl, $fetch);
+    }
+
+    private static function place(array $r, ?float $fromLat = null, ?float $fromLon = null): array
+    {
+        $x = $r['extratags'] ?? [];
+        $p = [
+            'osm_ref' => self::osmRef($r),
+            'name' => $r['name'] ?: ($r['display_name'] ?? null),
+            'kind' => ($r['category'] ?? '').'/'.($r['type'] ?? ''),
+            'lat' => (float) $r['lat'],
+            'lon' => (float) $r['lon'],
+            'address' => self::clip($r['display_name'] ?? '', 140),
+            'opening_hours' => $x['opening_hours'] ?? null,
+            'cuisine' => $x['cuisine'] ?? null,
+            'website' => $x['website'] ?? $x['contact:website'] ?? null,
+            'disused' => isset($x['disused']) || isset($x['abandoned']) || ($x['opening_hours'] ?? '') === 'closed',
+        ];
+        if ($fromLat !== null) {
+            $p['km_away'] = round(self::km($fromLat, $fromLon, $p['lat'], $p['lon']), 1);
+        }
+
+        return array_filter($p, fn ($v) => $v !== null);
+    }
+
+    private static function osmRef(array $r): ?string
+    {
+        $t = strtoupper(substr($r['osm_type'] ?? '', 0, 1));
+
+        return $t !== '' && isset($r['osm_id']) ? $t.$r['osm_id'] : null;
+    }
+
+    public static function km(float $lat1, float $lon1, float $lat2, float $lon2): float
+    {
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLon = deg2rad($lon2 - $lon1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
+
+        return 6371 * 2 * atan2(sqrt($a), sqrt(1 - $a));
+    }
+
+    private static function clip(string $s, int $n): string
+    {
+        $s = trim(preg_replace('/\s+/', ' ', strip_tags($s)));
+
+        return mb_strlen($s) > $n ? mb_substr($s, 0, $n - 1).'…' : $s;
+    }
+}

@@ -1,0 +1,65 @@
+# PLAN — Trip Planner (Product A)
+
+Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox) (Product A).
+Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
+
+## Decisions
+- **Stack:** Laravel 13 + PHP 8.3, SQLite locally (TiDB/MySQL later), database queue.
+- **Money (owner, 2026-12-08):** $0 except the Fire API, hard-capped at **$2.00 per calendar month**
+  (1st to last day, America/New_York). Hosting stays on free/already-paid infra.
+- **AI:** `gpt-4o-mini` via the Fire gateway (`POST /v1/chat`, `app/Ai/FireClient.php`). Fire chat is
+  text-only, so tools run over a JSON protocol: the model replies `{"calls":[...]}` or `{"plan":{...}}`.
+- **Budget stages (owner, 2026-12-08):** $2/month until there is real attention + a paying user; then public launch at $10–20/month.
+- **Spend cap (`app/Ai/FireBudget.php`, table `fire_calls`):** every call reserves its worst-case cost
+  (all input + full max_tokens out, +25%) before sending; refused if month-to-date + in-flight + this
+  would pass $2.00. Settled with Fire's `meta.price.usd`. Also $0.15 max per plan; the form closes when
+  less than $0.15 is left, and reopens on the 1st. Env: `FIRE_MONTHLY_BUDGET_USD`, `FIRE_MAX_USD_PER_PLAN`.
+- **Keys:** devbox vault (`fireapi`, `nps`); env `FIRE_API_KEY` / `NPS_API_KEY` override. NPS falls back to `DEMO_KEY`.
+- **First trip type:** short national park trip. The prompt stays general so any trip type works;
+  pieces with no data source yet (flights, hotel prices, cars, visas) are labeled unverified.
+- **Data sources (all free):** NPS API (parks, hikes, alerts, fees, campgrounds), OSRM public server
+  (drive times + route lines), Open-Meteo (forecast ≤15 days, else same dates last year as "typical"),
+  Nominatim/OpenStreetMap (geocoding, restaurants, gas, lodging, opening hours).
+  Overpass was unreachable from devbox on 2026-12-07, so places use Nominatim: `amenity=` for food/fuel,
+  `q=[tourism=motel]`-style phrases for lodging, sights and shops (T-189).
+
+## How a plan is made (T-188, 2026-12-08)
+1. **Research** (`PlanBuilder`, 1-3 model calls, short prompt): the model asks for data in batches over a JSON
+   protocol. Each `park_details` also fetches, in code, nearby restaurants/fuel/motels/hotels and the weather
+   for the trip dates. The model sees compact `Digest`s; full results stay in the evidence log (S1, S2, ...).
+2. **Compose** (usually 1 call): request + all digests in; plan out, each stop naming a `ref` from the data.
+3. **Enrich** (`PlanEnricher`, code): refs become coordinates/ids/links/sources; each day's drive (OSRM),
+   weather/sunrise/sunset (Open-Meteo) and feasible arrival times are filled in. Unknown refs or schema
+   problems go back to the model for a repair round (max 4 compose rounds).
+4. **Fact check** (`FactChecker`, code, cache bypassed): closures, hikes in season, places still in OSM and
+   open on arrival, drive ±20%, timing, daylight, weather, links. One fix round, then re-check.
+5. Page: badge + reason + source per item, Leaflet map, GPX/KML, print/PDF, "Book it" search links.
+Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est. ~$0.005/plan on gpt-4o-mini.
+
+## Phases (all $0 except Fire AI, capped at $2/month)
+**Phase 1 — prototype** (now)
+- [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (9 passing)
+- [ ] BLOCKED T-187: Fire's EdenAI models (gpt-4o-mini) return 502 upstream. Then: 5 real test trips, measure cost
+- [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
+
+**Phase 2 — free public beta**
+- [x] Print / Save as PDF (print stylesheet), shareable plan link (already per-trip URL)
+- [x] "Book it" links (lodging, flights, cars), affiliate-ready via Travelpayouts env ids (`config/booking.php`)
+- [x] How it works / safety / affiliate disclosure page, privacy page, site footer
+- [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
+- [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
+- [ ] Owner: GitHub repo for trip-planner (deploy path is commit -> push -> pull)
+- [ ] Deploy on devbox (own sslip.io host, nginx, queue worker, SQLite): needs a pending_review ticket + `pm approve`
+- [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
+
+**Phase 3 — more trip types** (free data only)
+- Road-trip mode: enforce daily driving limit, fuel gaps on remote stretches, multi-park route order
+- Camping: Recreation.gov RIDB (free key) for campsites and booking windows
+- Bike mode: OpenRouteService (free key) bike profile + elevation, GPX per day
+- City / country trips outside parks: OSM sights, transit notes, labeled unverified where no source
+
+**Phase 4 — only when someone would pay** (then AI budget $10-20/month, owner decision)
+- Accounts + saved trips, traveler profiles (passport country + expiry only) and visa checks (Travel Buddy free tier)
+- Pro tier ($5/month): Stripe, unlimited plans, price-drop alerts, re-check a week before departure
+
+**Phase 5 — booking platform for tour operators** (Product B, summer 2027)
