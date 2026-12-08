@@ -43,7 +43,7 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
 Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est. ~$0.005/plan on gpt-4o-mini.
 
 ## Phases (all $0 except Fire AI, capped at $2/month)
-**Phase 1 — prototype** (now)
+**Phase 1 — prototype** (done 2026-12-08)
 - [x] Request in, fact-checked plan out, map + GPX/KML; Fire + $2 cap; T-188 cost cut; tests (19 passing)
 - [x] T-187 (closed 2026-12-08, fixed by going free-first): Fire's EdenAI models (gpt-4o-mini) return 502 upstream ("Insufficient custom token balance"),
       re-checked 2026-12-08 22:00 UTC: still down. Not billed. Fire is a third-party gateway: we can't fix it.
@@ -56,9 +56,12 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
         Size per plan: 4-6 AI calls, 13k-90k input + 4k-12k output tokens. On paid gpt-4o-mini that would be
         ~$0.01-0.03/plan, more than the old ~$0.005 estimate: another reason to stay free-first.
         Gemini 3.5 Flash-Lite answered trips 2-5; trip 1 needed the 3.5 Flash backup (Lite overloaded).
-  - [ ] Plan quality before public beta: T-194 (timing fails shipped: after-dark stops, 23:00 dinner),
-        T-195 (thin plans pass: themed days with no matching stops, unchecked campgrounds, weekend -> 3 days),
-        T-196 (Grand Canyon + Sedona failed, reason not saved)
+  - [x] Plan quality (2026-12-08, all closed): T-194 late/too-long days, T-195 thin or mislabeled plans, T-196 failure
+        reasons, T-197 keys invisible under config:cache (live). Checker now: trip length vs request, 2+ things to do
+        per full day, wishes (walks/views/geysers...), stop kind vs OSM type, campgrounds, 21:30/22:30/8 h limits.
+        Data: viewpoints/attractions/trailheads (+ geysers/waterfalls/... on request) fetched around each park.
+        Reruns on Flash-Lite: Utah 0 fail, Yosemite weekend 0 fail, Yellowstone 0 fail (real geysers); 3-7 calls, $0.
+  - Free Gemini 3.5 Flash quota is ~20 requests/day (~3 plans); then Flash-Lite answers (also free).
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 
 **Phase 2 — free public beta**
@@ -68,8 +71,9 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
 - [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
 - [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; "Waypassed" is the working name)
-- [ ] Deploy on devbox at https://waypassed.66-135-1-187.sslip.io: files ready in `deploy/` (nginx site,
-      systemd queue worker, production .env template). Waiting on `pm approve` of the pending_review ticket.
+- [x] Deployed on devbox: https://waypassed.66-135-1-187.sslip.io (T-191, T-198). Live end-to-end test passed
+      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, master deploys; run composer as
+      www-data; `sudo systemctl restart waypassed-queue` after each deploy.
 - [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
 
 **Phase 3 — more trip types** (free data only)

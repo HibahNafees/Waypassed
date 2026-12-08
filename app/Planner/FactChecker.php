@@ -175,6 +175,12 @@ class FactChecker
                     continue;
                 }
                 $hours = $p['opening_hours'] ?? null;
+                if ($hours === null && in_array($stop['kind'], self::ACTIVITY, true) && self::outdoor((string) ($p['kind'] ?? ''))) {
+                    // Geysers, overlooks, trailheads: open land, no hours to check.
+                    $this->add($key, $stop['name'], 'pass', 'Exists in OpenStreetMap; outdoor place with no opening hours.', $osmUrl);
+
+                    continue;
+                }
                 if ($hours === null) {
                     $this->add($key, $stop['name'], 'unverified', 'Exists, but opening hours are not listed. Confirm before you go.', $osmUrl);
 
@@ -341,6 +347,12 @@ class FactChecker
         $what = $is ?? str_replace('_', ' ', $type);
 
         return $fits ? null : "OpenStreetMap lists it as a $what ($osmKind), not a {$stopKind}. Pick a real {$stopKind} from the DATA.";
+    }
+
+    /** OSM kinds that are open land (no opening hours expected). */
+    private static function outdoor(string $osmKind): bool
+    {
+        return (bool) preg_match('#^(natural|waterway|tourism/viewpoint|highway/(trailhead|path|footway|track)|leisure/(park|nature_reserve)|boundary)#', $osmKind);
     }
 
     /** T-195: the plan's number of days must match what was asked ("weekend", "3 days", "a five-day trip"). */

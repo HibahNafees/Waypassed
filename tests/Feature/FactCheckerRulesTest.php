@@ -158,4 +158,13 @@ class FactCheckerRulesTest extends TestCase
         $this->assertSame('fail', $items['d1.content']['status']);
         $this->assertSame('fail', $items['trip.wishes']['status']); // "Old Faithful" in a gas station's name doesn't count
     }
+
+    public function test_outdoor_places_without_hours_pass(): void
+    {
+        $this->osm = [['osm_type' => 'node', 'osm_id' => 3, 'category' => 'natural', 'type' => 'geyser', 'lat' => '37.0', 'lon' => '-112.0', 'name' => 'Old Faithful']];
+        $items = $this->check([['stops' => [self::stop('Old Faithful', 'sight') + ['osm_ref' => 'N3']]]]);
+
+        $this->assertSame('pass', $items['d0.s0']['status']);
+        $this->assertStringContainsString('outdoor place', $items['d0.s0']['reason']);
+    }
 }
