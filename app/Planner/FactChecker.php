@@ -32,6 +32,7 @@ class FactChecker
         $this->checkPlaces($plan);
         if ($request !== null) {
             $this->checkLength($plan, $request);
+            $this->checkWishes($plan, $request);
         }
 
         foreach ($plan['days'] as $di => $day) {
@@ -324,6 +325,65 @@ class FactChecker
         }
 
         return null;
+    }
+
+    /**
+     * T-195: what the traveler asked for must be in the plan. "walks" needs a hike, "views" a viewpoint, and
+     * named things (geysers, waterfalls, wildlife...) must appear in a thing-to-do's name or description.
+     */
+    private function checkWishes(array $plan, string $request): void
+    {
+        $wishes = self::wishes($request);
+        if ($wishes === []) {
+            return;
+        }
+        $stops = collect($plan['days'])->flatMap(fn ($d) => $d['stops'] ?? []);
+        $activities = $stops->filter(fn ($s) => in_array($s['kind'] ?? '', self::ACTIVITY, true));
+        $text = strtolower($activities->map(fn ($s) => ($s['name'] ?? '').' '.($s['details'] ?? ''))->implode(' '));
+        $missing = [];
+        foreach ($wishes as $wish => $need) {
+            $ok = match ($need) {
+                'hike', 'viewpoint' => $stops->contains(fn ($s) => ($s['kind'] ?? '') === $need),
+                default => (bool) preg_match('/'.$need.'/', $text),
+            };
+            if (! $ok) {
+                $missing[] = $wish;
+            }
+        }
+        $this->add('trip.wishes', 'What you asked for', $missing === [] ? 'pass' : 'fail', $missing === []
+            ? 'Every wish in the request has a stop.'
+            : 'You asked for '.implode(', ', $missing).', but no stop in the plan offers it. Add stops from the DATA for it and say so in details.');
+    }
+
+    /** @return array<string, string> wish => 'hike' | 'viewpoint' | regex over things-to-do text */
+    public static function wishes(string $request): array
+    {
+        $t = strtolower($request);
+        $out = [];
+        if (preg_match('/\b(walks?|walking|hikes?|hiking|trails?)\b/', $t)) {
+            $out['walks or hikes'] = 'hike';
+        }
+        if (preg_match('/\b(views?|viewpoints?|overlooks?|scenic|vistas?|panoram\w*)\b/', $t)) {
+            $out['views'] = 'viewpoint';
+        }
+        $named = [
+            'geysers' => 'geyser|old faithful|thermal|basin|hot spring|mud pot|fumarole',
+            'waterfalls' => 'waterfall|falls\b',
+            'wildlife' => 'wildlife|bison|elk|moose|bear|wolves|wolf|bird',
+            'beaches' => 'beach',
+            'museums' => 'museum',
+            'lakes' => 'lake',
+            'hot springs' => 'hot spring',
+            'stargazing' => 'stargaz|night sky|dark sky',
+        ];
+        foreach ($named as $wish => $re) {
+            $key = rtrim($wish, 's');
+            if (preg_match('/\b'.preg_quote($key, '/').'/', $t)) {
+                $out[$wish] = $re;
+            }
+        }
+
+        return $out;
     }
 
     /** T-195: a full day (not a long travel day at either end) needs at least 2 real things to do. */

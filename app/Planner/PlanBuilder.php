@@ -59,7 +59,9 @@ class PlanBuilder
     - The plan is checked by code, which rejects: a different number of days than the traveler asked for ("weekend" = 2 days);
       a full day (not a long travel day at the start or end) with fewer than 2 hikes, viewpoints, sights or parks, so a day titled
       "Geysers" must include geyser stops; outdoor stops ending after sunset (in the weather DATA); any stop after 21:30; reaching the
-      overnight stop after 22:30; more than 8 hours of driving in one day. Too many places for the days? Drop places, and say so in scope_note.
+      overnight stop after 22:30; more than 8 hours of driving in one day; a wish in the request (walks, views, geysers, wildlife...) with
+      no stop for it: walks need a hike stop, views a viewpoint stop, other wishes a thing to do whose name or details names it.
+      Lodges, villages, stores and parking lots are not things to do. Too many places for the days? Drop places, and say so in scope_note.
 
     Reply with exactly ONE JSON object and nothing else. Keep text fields short.
     {"plan": {

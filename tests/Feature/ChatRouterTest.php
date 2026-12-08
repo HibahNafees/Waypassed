@@ -78,10 +78,10 @@ class ChatRouterTest extends TestCase
         $this->assertSame(0.0, $r['usd']);
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $req) => $req->url() === 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-            && $req['model'] === 'gemini-3.5-flash-lite' && $req['messages'][0] === ['role' => 'system', 'content' => 'sys']
+            && $req['model'] === 'gemini-3.5-flash' && $req['messages'][0] === ['role' => 'system', 'content' => 'sys']
             && $req['reasoning_effort'] === 'minimal');
         $row = DB::table('fire_calls')->first();
-        $this->assertSame(['gemini/gemini-3.5-flash-lite', 'done', 1], [$row->model, $row->status, (int) $row->trip_id]);
+        $this->assertSame(['gemini/gemini-3.5-flash', 'done', 1], [$row->model, $row->status, (int) $row->trip_id]);
         $this->assertEqualsWithDelta(0.0, (new FireBudget)->committed(), 1e-9);
     }
 
@@ -197,21 +197,21 @@ class ChatRouterTest extends TestCase
         Sleep::assertSequence([Sleep::for(5)->seconds(), Sleep::for(15)->seconds()]);
     }
 
-    public function test_backup_gemini_model_uses_the_same_key_and_answers_when_the_first_is_overloaded(): void
+    public function test_backup_gemini_lite_uses_the_same_key_and_answers_when_flash_is_overloaded(): void
     {
         config([
-            'planner.providers' => ['gemini', 'gemini-flash', 'groq', 'fire'],
-            'planner.free.gemini.model' => 'gemini-3.5-flash-lite',
-            'planner.free.gemini-flash.model' => 'gemini-3.5-flash',
+            'planner.providers' => ['gemini', 'gemini-lite', 'groq', 'fire'],
+            'planner.free.gemini.model' => 'gemini-3.5-flash',
+            'planner.free.gemini-lite.model' => 'gemini-3.5-flash-lite',
         ]);
         Http::fake([
-            'generativelanguage.googleapis.com/*' => fn (Request $req) => $req['model'] === 'gemini-3.5-flash'
-                ? Http::response(self::ok('from gemini flash'))
+            'generativelanguage.googleapis.com/*' => fn (Request $req) => $req['model'] === 'gemini-3.5-flash-lite'
+                ? Http::response(self::ok('from gemini lite'))
                 : Http::response(['error' => ['message' => 'high demand']], 503),
             '*' => Http::response(['error' => 'should not be called'], 500),
         ]);
 
-        $this->assertSame('from gemini flash', $this->ask()['content']);
+        $this->assertSame('from gemini lite', $this->ask()['content']);
         $this->assertEqualsWithDelta(0.0, (new FireBudget)->committed(), 1e-9);
     }
 

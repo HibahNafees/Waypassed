@@ -83,4 +83,34 @@ class FactCheckerRulesTest extends TestCase
 
         $this->assertSame('pass', $items['d0.timing']['status']);
     }
+
+    public function test_wishes_are_read_from_the_request(): void
+    {
+        $this->assertSame(['walks or hikes', 'views'], array_keys(FactChecker::wishes('easy walks and big views')));
+        $this->assertSame(['geysers', 'wildlife'], array_keys(FactChecker::wishes('wildlife watching and geysers, camping')));
+        $this->assertSame([], FactChecker::wishes('Acadia for fall colors'));
+    }
+
+    public function test_plan_without_what_was_asked_for_fails(): void
+    {
+        // The Yosemite rerun: "easy walks and big views", got a film, a visitor center and Junior Ranger.
+        $items = self::check([['stops' => [
+            self::stop('Yosemite Exploration Center', 'sight'),
+            self::stop('Spirit of Yosemite film', 'sight'),
+        ]]], 'A weekend in Yosemite, easy walks and big views');
+
+        $this->assertSame('fail', $items['trip.wishes']['status']);
+        $this->assertStringContainsString('walks or hikes, views', $items['trip.wishes']['reason']);
+    }
+
+    public function test_geysers_count_when_a_thing_to_do_names_them_but_not_a_lodge(): void
+    {
+        $lodge = self::stop('Old Faithful Inn', 'lodging');
+        $items = self::check([['stops' => [$lodge, self::stop('Canyon Village', 'sight')]]], 'geysers please');
+        $this->assertSame('fail', $items['trip.wishes']['status']);
+
+        $geyser = self::stop('Upper Geyser Basin', 'hike') + ['details' => 'Boardwalk to Old Faithful'];
+        $items = self::check([['stops' => [$lodge, $geyser]]], 'geysers please');
+        $this->assertSame('pass', $items['trip.wishes']['status']);
+    }
 }

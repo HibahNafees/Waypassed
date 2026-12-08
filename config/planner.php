@@ -3,25 +3,26 @@
 return [
     // Which AI answers, in order (owner, 2026-12-08): free Gemini, then free Groq, then paid Fire as the
     // last resort under its $2/month cap. A provider without a key is skipped. Comma-separated.
-    'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_PROVIDERS', 'gemini,gemini-flash,groq,fire'))))),
+    'providers' => array_values(array_filter(array_map('trim', explode(',', (string) env('PLANNER_PROVIDERS', 'gemini,gemini-lite,groq,fire'))))),
 
     // Free tiers (OpenAI-compatible APIs). Keys: vault slugs 'gemini' / 'groq' (auth.api_key), or env.
     // Never attach billing to these accounts: then going over a limit is a 429, not a charge.
     'free' => [
         'gemini' => [
             'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
-            // Verified 2026-12-08 on the owner's free key (gemini-2.5-flash is closed to new users).
-            'model' => env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
+            // Main model (owner, 2026-12-08): 3.5 Flash wrote the best test plans; Flash-Lite left days thin.
+            // Verified on the owner's free key (gemini-2.5-flash is closed to new users).
+            'model' => env('GEMINI_MODEL', 'gemini-3.5-flash'),
             // Keep thinking minimal: it would eat into max_tokens. ('none' is rejected by 3.x models.)
             'reasoning_effort' => env('GEMINI_REASONING_EFFORT', 'minimal'),
             'vault_slug' => 'gemini',
             'key_env' => 'GEMINI_API_KEY',
         ],
-        // Same free key, different model with its own quota: the real backup, since one Gemini model can be
-        // overloaded (503) while another answers. Verified 2026-12-08.
-        'gemini-flash' => [
+        // Same free key, different model with its own quota: the backup, since one Gemini model can be
+        // overloaded (503) or out of daily quota while the other answers. Verified 2026-12-08.
+        'gemini-lite' => [
             'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
-            'model' => env('GEMINI_BACKUP_MODEL', 'gemini-3.5-flash'),
+            'model' => env('GEMINI_BACKUP_MODEL', 'gemini-3.5-flash-lite'),
             'reasoning_effort' => env('GEMINI_REASONING_EFFORT', 'minimal'),
             'vault_slug' => 'gemini',
             'key_env' => 'GEMINI_API_KEY',
