@@ -136,7 +136,7 @@ class ChatRouterTest extends TestCase
             'price_usd' => 1.95, 'created_at' => now(), 'updated_at' => now()]);
 
         $this->assertTrue(ChatRouter::canStartPlan());
-        $this->get('/')->assertOk()->assertSee('Plan my trip</button>', false);
+        $this->get('/')->assertOk()->assertSee('plan my trip →</button>', false);
     }
 
     public function test_everything_failing_with_fire_budget_used_up_is_a_budget_error(): void
@@ -163,7 +163,7 @@ class ChatRouterTest extends TestCase
         }
 
         $this->assertFalse(ChatRouter::canStartPlan());
-        $this->get('/')->assertOk()->assertSee('free AI services are busy')->assertDontSee('Plan my trip</button>', false);
+        $this->get('/')->assertOk()->assertSee('free AI services are busy')->assertDontSee('plan my trip →</button>', false);
     }
 
     public function test_short_per_minute_limit_waits_once_instead_of_paying(): void

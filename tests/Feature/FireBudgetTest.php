@@ -136,7 +136,7 @@ class FireBudgetTest extends TestCase
     {
         $this->spend(1.90);
 
-        $this->get('/')->assertOk()->assertSee('AI budget is used up')->assertDontSee('Plan my trip</button>', false);
+        $this->get('/')->assertOk()->assertSee('AI budget is used up')->assertDontSee('plan my trip →</button>', false);
         $this->post('/trips', ['request' => 'Two days in Zion from Las Vegas please', 'travelers' => 2])
             ->assertSessionHasErrors('request');
         $this->assertSame(0, DB::table('trips')->count());
