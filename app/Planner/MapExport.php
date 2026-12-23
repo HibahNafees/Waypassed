@@ -15,7 +15,7 @@ class MapExport
         $x->startDocument('1.0', 'UTF-8');
         $x->startElement('gpx');
         $x->writeAttribute('version', '1.1');
-        $x->writeAttribute('creator', 'Trip Planner');
+        $x->writeAttribute('creator', 'Waypassed');
         $x->writeAttribute('xmlns', 'http://www.topografix.com/GPX/1/1');
         $x->startElement('metadata');
         $x->writeElement('name', $trip->plan['title'] ?? 'Trip');

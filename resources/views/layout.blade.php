@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>@yield('title', 'Trip Planner')</title>
+<title>@yield('title', 'Waypassed · trips that actually work')</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
 @stack('head')
@@ -101,7 +101,7 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><i aria-hidden="true">✦</i>trip planner</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><i aria-hidden="true">✦</i>waypassed</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
 @yield('hero')
 <main class="wrap">@yield('content')</main>
 <footer class="site">Trail and road conditions change: confirm with the park before you go. <a href="{{ route('about') }}#safety">Safety</a> · <a href="{{ route('about') }}#affiliate">Booking links</a></footer>

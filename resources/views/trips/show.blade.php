@@ -1,5 +1,5 @@
 @extends('layout')
-@section('title', ($trip->plan['title'] ?? 'Your trip').' · Trip Planner')
+@section('title', ($trip->plan['title'] ?? 'Your trip').' · Waypassed')
 
 @php
   $checks = $trip->checks['items'] ?? [];

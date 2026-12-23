@@ -1,5 +1,5 @@
 @extends('layout')
-@section('title', 'Privacy · Trip Planner')
+@section('title', 'Privacy · Waypassed')
 @section('content')
 <h1>Privacy</h1>
 <div class="card">
