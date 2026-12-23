@@ -20,14 +20,14 @@
 @if (! $trip->isFinished())
   @push('head')<meta http-equiv="refresh" content="4">@endpush
   <h1>Planning your trip…</h1>
-  <div class="card"><span class="spinner"></span><strong>{{ $trip->progress ?? 'Queued' }}</strong>
+  <div class="card" data-reveal><span class="spinner"></span><strong>{{ $trip->progress ?? 'Queued' }}</strong>
     <p class="muted small">Stage: {{ $trip->status }}. Every hike, drive, place and forecast is looked up, then re-checked. This page refreshes on its own.</p></div>
-  <div class="card"><div class="muted small">Your request</div>{{ $trip->request }}</div>
+  <div class="card" data-reveal><div class="muted small">Your request</div>{{ $trip->request }}</div>
 
 @elseif ($trip->status === 'failed')
   <h1>We couldn't finish this plan</h1>
-  <div class="card"><p class="error">{{ $trip->error }}</p><p><a class="btn" href="{{ route('trips.create') }}">Try again</a></p></div>
-  <div class="card"><div class="muted small">Your request</div>{{ $trip->request }}</div>
+  <div class="card" data-reveal><p class="error">{{ $trip->error }}</p><p><a class="btn" href="{{ route('trips.create') }}">Try again</a></p></div>
+  <div class="card" data-reveal><div class="muted small">Your request</div>{{ $trip->request }}</div>
 
 @else
   @php
@@ -39,7 +39,7 @@
   <p>{{ $plan['summary'] }}</p>
   @if (! empty($plan['scope_note']))<div class="note">{{ $plan['scope_note'] }}</div>@endif
 
-  <div class="card">
+  <div class="card" data-reveal>
     <strong>Fact check</strong>
     <span class="badge pass">{{ $counts['pass'] ?? 0 }} checked</span>
     <span class="badge unverified">{{ $counts['unverified'] ?? 0 }} unverified</span>
@@ -56,7 +56,7 @@
   @foreach ($plan['days'] as $di => $day)
     @php $wx = $freshWx[$di]['days'][0] ?? null; @endphp
     <h2>Day {{ $day['day'] ?? $di + 1 }}@if (! empty($day['date'])) · {{ \Carbon\Carbon::parse($day['date'])->format('D, M j') }}@endif — {{ $day['title'] }}</h2>
-    <div class="card">
+    <div class="card" data-reveal>
       <div class="facts">
         @if (! empty($day['drive']))<span>🚗 {{ $day['drive']['miles'] }} mi · {{ $hm((int) $day['drive']['minutes']) }} driving {!! $badge($checks["d$di.drive"] ?? null) !!}</span>@endif
         @if ($wx)
@@ -95,7 +95,7 @@
 
   @if (! empty($plan['budget']))
     <h2>Budget for {{ $trip->travelers }} {{ \Illuminate\Support\Str::plural('traveler', $trip->travelers) }}</h2>
-    <div class="card">
+    <div class="card" data-reveal>
       <table>
         <tr><th>Item</th><th class="num">Cheapest</th><th class="num">Popular</th><th></th></tr>
         @foreach ($plan['budget'] as $b)
@@ -114,7 +114,7 @@
   @php $bookLinks = \App\Planner\BookingLinks::forPlan($plan, $trip->start_date?->toDateString()); @endphp
   @if ($bookLinks !== [])
     <h2>Book it</h2>
-    <div class="card">
+    <div class="card" data-reveal>
       <ul>@foreach ($bookLinks as $l)<li><a href="{{ $l['url'] }}" target="_blank" rel="noopener sponsored">{{ $l['label'] }}</a></li>@endforeach</ul>
       <p class="muted small">These links search other sites; prices and availability are theirs, not checked by us.
         @if (\App\Planner\BookingLinks::affiliateActive()) Some are affiliate links: we may earn a commission at no cost to you. <a href="{{ route('about') }}#affiliate">More</a>@endif</p>
@@ -123,7 +123,7 @@
 
   @if (! empty($plan['tips']))
     <h2>Good to know</h2>
-    <div class="card"><ul>@foreach ($plan['tips'] as $t)<li>{{ $t['text'] }}</li>@endforeach</ul></div>
+    <div class="card" data-reveal><ul>@foreach ($plan['tips'] as $t)<li>{{ $t['text'] }}</li>@endforeach</ul></div>
   @endif
 
   @if (! empty($plan['unverified']))

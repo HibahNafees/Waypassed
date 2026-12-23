@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>@yield('title', 'Trip Planner')</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
 @stack('head')
 <style>
   /* Neo-brutalist look (T-216): thick ink outlines, flat loud colors, offset "sticker" shadows. */
   :root { --ink:#111; --paper:#fff8ec; --muted:#4a4744; --line:#111; --lime:#c8f560; --pink:#ff5ca8; --blue:#4d6bff; --yellow:#ffd84d; --red:#ff6b5e;
           --b:3px solid var(--ink); --sh:6px 6px 0 var(--ink); --sh-sm:3px 3px 0 var(--ink); --r:14px;
-          --display:"Bricolage Grotesque", "Space Grotesk", system-ui, sans-serif; }
+          --display:"Bricolage Grotesque", "Space Grotesk", system-ui, sans-serif; --mono:"Space Mono", ui-monospace, monospace; }
   * { box-sizing: border-box; }
   body { margin:0; font:17px/1.55 "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--paper);
          background-image: radial-gradient(rgba(17,17,17,.09) 1px, transparent 1px); background-size: 22px 22px; }
@@ -59,6 +59,7 @@
   .stop { display:grid; grid-template-columns: 64px 1fr; gap:12px; padding:14px 0; border-top:2px dashed var(--ink); }
   .stop:first-child { border-top:0; }
   .time { font-variant-numeric: tabular-nums; font-weight:700; font-size:.92rem; padding-top:2px; }
+  .kind, .badge, .mono { font-family:var(--mono); }
   .kind { display:inline-block; text-transform:uppercase; letter-spacing:.05em; font-size:.7rem; font-weight:700; background:var(--paper); border:2px solid var(--ink); border-radius:6px; padding:0 6px; margin-bottom:4px; }
   .why { font-size:.84rem; color:var(--muted); margin-top:4px; }
   .facts { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:.92rem; margin:4px 0 6px; }
@@ -73,6 +74,17 @@
   footer.site { border-top:var(--b); background:var(--ink); color:#eee; font-size:.88rem; text-align:center; padding:22px 20px 30px; margin-top:40px; }
   footer.site a { color:#fff; } footer.site a:hover { background:none; color:var(--lime); }
   @media (max-width:560px) { header.top .wrap { padding:10px 14px; gap:6px; } header.top .logo { font-size:1.08rem; gap:6px; } header.top .logo i { width:26px; height:26px; font-size:.9rem; } header.top nav { gap:0; } header.top nav a { padding:4px 7px; font-size:.8rem; } .card { padding:16px; } }
+  /* Effects (public/fx.js, T-217). Hidden-until-revealed only applies once the script has run. */
+  .fx [data-reveal] { opacity:0; transform:translateY(28px) rotate(-1.5deg) scale(.97); transition:opacity .55s ease var(--d,0ms), transform .6s cubic-bezier(.34,1.56,.64,1) var(--d,0ms); }
+  .fx [data-reveal].in { opacity:1; transform:none; }
+  .bl { display:inline-block; animation:wave 3.2s cubic-bezier(.34,1.56,.64,1) infinite; animation-delay:calc(var(--i) * 70ms); }
+  @keyframes wave { 0%, 60%, 100% { transform:translateY(0); } 12% { transform:translateY(-14%) rotate(-6deg); } 24% { transform:translateY(0) scale(1.06, .94); } }
+  .jelly { animation:jelly .6s cubic-bezier(.34,1.56,.64,1) !important; }
+  @keyframes jelly { 0% { scale:1 1; } 25% { scale:1.25 .75; } 45% { scale:.85 1.18; } 65% { scale:1.08 .94; } 100% { scale:1 1; } }
+  .spark { position:fixed; z-index:999; pointer-events:none; font-size:20px; font-weight:800; -webkit-text-stroke:1px var(--ink); translate:-50% -50%; animation:spark .8s cubic-bezier(.2,.8,.3,1) forwards; }
+  @keyframes spark { to { transform:translate(var(--x), var(--y)) rotate(180deg) scale(.4); opacity:0; } }
+  [data-magnetic] { transition:translate .18s ease-out, transform .12s, box-shadow .12s; }
+  [data-tilt] { transition:transform .25s ease-out; will-change:transform; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition:none !important; } }
   @media print {
     body { background:#fff; font-size:12px; }
@@ -83,6 +95,7 @@
     h2 { break-after: avoid; }
     #map { height: 300px; break-inside: avoid; box-shadow:none; }
     a { color: inherit; text-decoration: none; }
+    [data-reveal] { opacity:1 !important; transform:none !important; }
   }
 </style>
 </head>
@@ -91,6 +104,7 @@
 @yield('hero')
 <main class="wrap">@yield('content')</main>
 <footer class="site">Trail and road conditions change: confirm with the park before you go. <a href="{{ route('about') }}#safety">Safety</a> · <a href="{{ route('about') }}#affiliate">Booking links</a></footer>
+<script src="/fx.js" defer></script>
 @stack('scripts')
 </body>
 </html>
