@@ -234,6 +234,11 @@ class FactChecker
 
                 return;
             }
+            if ($why = self::wrongYear($thing['title'], $date)) {
+                $this->add($key, $stop['name'], 'fail', $why, $thing['url']);
+
+                return;
+            }
             if ($date && $thing['season'] !== [] && ! in_array(self::season($date), $thing['season'], true)) {
                 $this->add($key, $stop['name'], 'fail', 'NPS lists it for '.implode(', ', $thing['season']).' only, not '.self::season($date).'.', $thing['url']);
 
@@ -535,6 +540,30 @@ class FactChecker
         $text = strtolower($text);
 
         return collect($words)->every(fn ($w) => preg_match('/\b'.preg_quote($w, '/').'\b/', $text));
+    }
+
+    /**
+     * Why a dated NPS entry ("Celebration of Art Exhibition 2026") doesn't fit the trip, or null (T-200).
+     * Fits when a year in the title is one of $years; with no trip date, when a year is not in the past.
+     *
+     * @param  string|int[]|null  $years  the trip day's date, the trip's years, or null when undated
+     */
+    public static function wrongYear(string $title, string|array|null $years): ?string
+    {
+        if (! preg_match_all('/(?<!\d)(20\d{2})(?!\d)/', $title, $m)) {
+            return null;
+        }
+        $named = array_map('intval', $m[1]);
+        if (is_string($years)) {
+            $years = [(int) substr($years, 0, 4)];
+        }
+        if ($years === null) {
+            return max($named) < (int) now()->format('Y') ? 'Dated '.max($named).' event: it is in the past.' : null;
+        }
+
+        return array_intersect($named, $years) === []
+            ? 'Dated '.implode('/', array_unique($named)).' event, but the trip is in '.implode('/', $years).'.'
+            : null;
     }
 
     private static function season(string $date): string

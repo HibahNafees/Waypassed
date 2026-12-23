@@ -117,7 +117,7 @@ class PlanBuilder
         $this->research("$context\n\nTrip request:\n$request", $onProgress);
 
         $onProgress && $onProgress('Writing the plan');
-        $data = array_map(fn ($id, $e) => Digest::of($id, $e['tool'], $e['data'], $e['input']), array_keys($this->tools->evidence), $this->tools->evidence);
+        $data = array_map(fn ($id, $e) => Digest::of($id, $e['tool'], $e['data'], $e['input'], $this->tripYears()), array_keys($this->tools->evidence), $this->tools->evidence);
         $this->compose = [['role' => 'user', 'content' => "$context\n\nTrip request:\n$request\n\nDATA:\n".self::json($data)]];
 
         return $this->composeUntilAccepted($onProgress);
@@ -182,13 +182,25 @@ class PlanBuilder
 
                 continue;
             }
-            $results[] = Digest::of($r['id'], $name, $r['data'], $input);
+            $results[] = Digest::of($r['id'], $name, $r['data'], $input, $this->tripYears());
             if ($name === 'park_details') {
                 array_push($results, ...$this->parkFollowUps($r['data'], $onProgress));
             }
         }
 
         return $results;
+    }
+
+    /** Calendar years the trip falls in, or null while it has no date (T-200). */
+    private function tripYears(): ?array
+    {
+        $start = $this->startDate ?? $this->weatherStart;
+        if ($start === null) {
+            return null;
+        }
+        $end = (new \DateTimeImmutable($start))->modify('+'.(max(1, $this->days ?? 3) - 1).' days');
+
+        return array_values(array_unique([(int) substr($start, 0, 4), (int) $end->format('Y')]));
     }
 
     /** Food, fuel, lodging and weather around a park: fetched by code, so the model needn't spend a round on them. */

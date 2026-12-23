@@ -10,7 +10,8 @@ namespace App\Planner;
  */
 class Digest
 {
-    public static function of(string $id, string $tool, mixed $data, array $input = []): array
+    /** @param  int[]|null  $tripYears  calendar years the trip falls in (null: no date yet), to hide dated entries for other years (T-200) */
+    public static function of(string $id, string $tool, mixed $data, array $input = [], ?array $tripYears = null): array
     {
         $body = match ($tool) {
             'geocode' => array_map(fn ($r, $i) => [
@@ -19,7 +20,7 @@ class Digest
             'search_parks' => array_map(fn ($p) => [
                 'park_code' => $p['park_code'], 'name' => $p['name'], 'designation' => $p['designation'] ?: null, 'states' => $p['states'],
             ], array_slice($data, 0, 15)),
-            'park_details' => self::park($data),
+            'park_details' => self::park($data, $tripYears),
             'nearby_places' => array_values(array_map(fn ($p) => array_filter([
                 'ref' => $p['osm_ref'] ?? null, 'name' => self::clip($p['name'] ?? '', 60), 'km' => $p['km_away'] ?? null,
                 'hours' => isset($p['opening_hours']) ? self::clip($p['opening_hours'], 80) : null,
@@ -44,7 +45,7 @@ class Digest
         return $head + ['data' => $body];
     }
 
-    private static function park(array $p): array
+    private static function park(array $p, ?array $tripYears = null): array
     {
         $code = $p['park_code'];
 
@@ -66,7 +67,8 @@ class Digest
             ], fn ($v) => $v !== null && $v !== ''),
                 // Only entries with a location: a stop needs coordinates, and generic park-wide entries
                 // ("Hiking in Yosemite") have none, so the plan was rejected when the model picked them (T-195).
-                array_slice(array_values(array_filter($p['things_to_do'] ?? [], fn ($t) => ($t['lat'] ?? null) !== null)), 0, 40)),
+                array_slice(array_values(array_filter($p['things_to_do'] ?? [], fn ($t) => ($t['lat'] ?? null) !== null
+                    && FactChecker::wrongYear($t['title'], $tripYears) === null)), 0, 40)),
             'campgrounds' => array_map(fn ($c, $i) => array_filter([
                 'ref' => "camp:$code:$i", 'name' => $c['name'], 'fee' => isset($c['fees'][0]) ? '$'.$c['fees'][0]['cost_usd'] : null,
             ]), $p['campgrounds'] ?? [], array_keys($p['campgrounds'] ?? [])),
