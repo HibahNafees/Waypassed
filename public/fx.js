@@ -1,4 +1,4 @@
-// Playful effects for the Gen Z look (T-217). No libraries. Everything is decoration:
+// Playful effects (T-217, restyled T-219: nothing tilts). No libraries. Everything is decoration:
 // without JS, or with reduced motion, the page shows the same content, just still.
 (() => {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -6,7 +6,7 @@
   document.documentElement.classList.add('fx');
   if (still) document.documentElement.classList.add('fx-still');
 
-  // 1. Scroll reveal: [data-reveal] pops in, slightly tilted, when it enters the screen.
+  // 1. Scroll reveal: [data-reveal] fades and rises in when it enters the screen.
   const items = document.querySelectorAll('[data-reveal]');
   if (still || !('IntersectionObserver' in window)) {
     items.forEach(el => el.classList.add('in'));
@@ -53,22 +53,12 @@
       b.addEventListener('pointerleave', () => { b.style.translate = ''; });
     });
 
-    // 4. 3D tilt: [data-tilt] follows the cursor.
-    document.querySelectorAll('[data-tilt]').forEach(card => {
-      const base = getComputedStyle(card).getPropertyValue('--rot') || '0deg';
-      card.addEventListener('pointermove', e => {
-        const r = card.getBoundingClientRect();
-        const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = `perspective(900px) rotate(${base}) rotateY(${px * 10}deg) rotateX(${-py * 10}deg)`;
-      });
-      card.addEventListener('pointerleave', () => { card.style.transform = ''; });
-    });
   }
 
   // 5. Sparkle burst from an element (clip chips, the submit button).
   window.sparkle = (el) => {
     const r = el.getBoundingClientRect();
-    const marks = ['✦', '★', '✿', '♥', '✧'], colors = ['#ff5ca8', '#c8f560', '#ffd84d', '#4d6bff'];
+    const marks = ['✦', '✧', '★', '·'], colors = ['#5cffc8', '#ffffff', '#a8ffe4'];
     for (let i = 0; i < 12; i++) {
       const s = document.createElement('span');
       s.className = 'spark';

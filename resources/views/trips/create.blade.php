@@ -2,60 +2,51 @@
 
 @push('head')
 <style>
-  .hero { position:relative; isolation:isolate; max-width:1200px; margin:0 auto; padding:56px 20px 40px; display:grid; grid-template-columns: 1.05fr 1fr; gap:48px; align-items:center; }
-  .hero .tag { display:inline-block; background:var(--lime); border:var(--b); border-radius:99px; box-shadow:var(--sh-sm); padding:4px 14px; font-weight:700; font-size:.9rem; transform:rotate(-2deg); }
-  .hero h1 { font-size:clamp(2.7rem, 6.4vw, 5rem); line-height:.95; margin:.35em 0 .3em; }
-  .hero h1 .hl { display:inline-block; background:var(--pink); border:var(--b); border-radius:14px; box-shadow:var(--sh-sm); padding:0 .18em .06em; transform:rotate(-2deg); }
-  .hero h1 .ul { background:linear-gradient(transparent 62%, var(--yellow) 62%, var(--yellow) 92%, transparent 92%); }
-  .hero .lead { font-size:clamp(1.05rem, 1.8vw, 1.22rem); max-width:520px; margin:0 0 1.4em; }
-  .hero .ctas { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
-  .hero .ctas .btn { font-size:1.08rem; padding:13px 26px; }
-  .hero .perks { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:22px; font-weight:700; font-size:.92rem; }
-  .vidcard { --rot:2deg; position:relative; border:var(--b); border-radius:20px; box-shadow:10px 10px 0 var(--ink); background:#fff; transform:rotate(var(--rot)); }
-  /* Grainy color glow behind the hero (grainient-style) and floating doodles. */
-  .hero .glow { position:absolute; z-index:-1; inset:-40px -20px 0 30%; pointer-events:none; filter:blur(48px); opacity:.55;
-                background: radial-gradient(40% 45% at 30% 40%, var(--pink), transparent 70%), radial-gradient(35% 40% at 75% 60%, var(--lime), transparent 70%), radial-gradient(30% 35% at 60% 15%, var(--blue), transparent 70%);
-                animation:drift 14s ease-in-out infinite alternate; }
-  .hero .grain { position:absolute; z-index:-1; inset:0; pointer-events:none; opacity:.16; mix-blend-mode:multiply;
-                 -webkit-mask-image:radial-gradient(60% 60% at 62% 45%, #000 30%, transparent 75%); mask-image:radial-gradient(60% 60% at 62% 45%, #000 30%, transparent 75%);
-                 background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-  @keyframes drift { to { transform:translate(-30px, 20px) rotate(8deg) scale(1.08); } }
-  .doodle { position:absolute; z-index:-1; font-size:2rem; font-weight:800; -webkit-text-stroke:2px var(--ink); pointer-events:none; animation:float 6s ease-in-out infinite; }
-  .doodle.d1 { top:6%; left:47%; color:var(--yellow); } .doodle.d2 { bottom:10%; left:2%; color:var(--pink); animation-delay:-2s; font-size:2.6rem; } .doodle.d3 { top:58%; left:49%; color:var(--lime); animation-delay:-4s; }
-  @keyframes float { 50% { transform:translateY(-14px) rotate(20deg); } }
-  .hero h1 .hl .bl { animation-duration:3.6s; }
+  /* Full-screen cinematic hero (T-219): the video covers the first screen and ripples under the cursor. */
+  .hero { position:relative; isolation:isolate; height:100vh; height:100svh; min-height:560px; margin-top:calc(-1 * var(--hh)); overflow:hidden; background:#000 center/cover no-repeat; display:flex; align-items:flex-end; }
+  .hero video, .hero .ripple-canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2; }
+  .hero.rippling video { visibility:hidden; }
+  .hero::after { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+                 background:linear-gradient(180deg, rgba(11,13,14,.55) 0%, rgba(11,13,14,0) 22%, rgba(11,13,14,0) 45%, rgba(11,13,14,.82) 88%, var(--bg) 100%),
+                            radial-gradient(70% 60% at 15% 85%, rgba(11,13,14,.55), transparent 70%); }
+  .hero .inner { width:100%; max-width:1240px; margin:0 auto; padding:0 24px 72px; display:grid; grid-template-columns:1fr auto; gap:32px; align-items:end; }
+  .hero .tag { display:inline-flex; align-items:center; gap:8px; font-family:var(--mono); font-size:.78rem; letter-spacing:.04em; color:var(--text); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); border-radius:99px; padding:6px 14px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .hero .tag i { width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); font-style:normal; animation:pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .hero h1 { font-size:clamp(3rem, 9vw, 7.4rem); line-height:.92; letter-spacing:-.045em; margin:.22em 0 .22em; text-shadow:0 4px 40px rgba(0,0,0,.35); }
+  .hero h1 .hl { display:inline-block; white-space:nowrap; color:var(--accent); text-shadow:0 0 40px rgba(92,255,200,.45); }
+  .hero .lead { font-size:clamp(1.02rem, 1.7vw, 1.2rem); max-width:560px; margin:0 0 1.5em; color:rgba(242,244,243,.86); }
+  .hero .ctas { display:flex; flex-wrap:wrap; gap:12px; }
+  .hero .ctas .btn { font-size:1.04rem; padding:14px 28px; }
+  .hero .side { display:flex; flex-direction:column; align-items:flex-end; gap:12px; }
+  .hero .now { font-family:var(--mono); font-size:.74rem; color:var(--muted); letter-spacing:.05em; }
+  .hero .clips { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:430px; }
+  .hero .clips button { background:rgba(255,255,255,.08); color:var(--text); border:1px solid rgba(255,255,255,.2); padding:8px 14px; font-size:.86rem; font-weight:500; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .hero .clips button:hover { background:rgba(255,255,255,.16); box-shadow:none; }
+  .hero .clips button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  .hero .hint { position:absolute; top:calc(var(--hh) + 22px); right:24px; font-family:var(--mono); font-size:.72rem; color:rgba(242,244,243,.7); letter-spacing:.06em; }
+  .hero .scroll { position:absolute; left:50%; bottom:20px; translate:-50% 0; width:22px; height:36px; border:1.5px solid rgba(255,255,255,.5); border-radius:12px; }
+  .hero .scroll::after { content:""; position:absolute; left:50%; top:7px; width:3px; height:7px; margin-left:-1.5px; border-radius:2px; background:#fff; animation:scrolly 1.8s ease-in-out infinite; }
+  @keyframes scrolly { 60% { transform:translateY(10px); opacity:0; } }
+  .ticker { overflow:hidden; white-space:nowrap; border-block:1px solid var(--line); background:var(--bg2); }
+  .ticker div { display:inline-block; padding:14px 0; font-family:var(--display); font-weight:600; font-size:1.05rem; color:var(--muted); animation:tick 46s linear infinite; }
+  .ticker span { margin:0 22px; } .ticker span:nth-child(even) { color:var(--accent); }
   .ticker:hover div { animation-play-state:paused; }
-  .steps { display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; margin:34px 0 6px; }
-  .step { position:relative; background:#fff; border:var(--b); border-radius:var(--r); box-shadow:var(--sh); padding:26px 20px 18px; }
-  .step:nth-child(1) { --c:var(--lime); } .step:nth-child(2) { --c:var(--pink); } .step:nth-child(3) { --c:var(--yellow); }
-  .step b.n { position:absolute; top:-20px; left:16px; display:grid; place-items:center; width:42px; height:42px; background:var(--c); border:var(--b); border-radius:12px; box-shadow:var(--sh-sm); font-family:var(--mono); font-size:1.1rem; transform:rotate(-8deg); }
-  .step h3 { font-family:var(--display); font-size:1.3rem; margin:6px 0 4px; letter-spacing:-.01em; }
-  .step p { margin:0; font-size:.95rem; color:var(--muted); }
-  @media (max-width:760px) { .steps { grid-template-columns:1fr; gap:30px; } }
-  .vidcard .bar { display:flex; align-items:center; gap:7px; padding:9px 12px; border-bottom:var(--b); font-size:.85rem; font-weight:700; }
-  .vidcard .bar b { width:13px; height:13px; border:2px solid var(--ink); border-radius:50%; background:var(--red); } .vidcard .bar b + b { background:var(--yellow); } .vidcard .bar b + b + b { background:var(--lime); }
-  .vidcard .bar span { margin-left:6px; }
-  .vidcard video { display:block; width:100%; aspect-ratio:16/10; object-fit:cover; background:#ddd; }
-  .vidcard .clips { display:flex; flex-wrap:wrap; gap:8px; padding:12px; border-top:var(--b); }
-  .vidcard .clips button { padding:5px 11px; font-size:.84rem; border-width:2px; border-radius:99px; box-shadow:2px 2px 0 var(--ink); background:#fff; font-weight:700; }
-  .vidcard .clips button[aria-pressed="true"] { background:var(--lime); }
-  .sticker { position:absolute; z-index:2; display:grid; place-items:center; text-align:center; font-family:var(--display); font-weight:800; line-height:1.05; border:var(--b); box-shadow:var(--sh-sm); }
-  .sticker.round { top:-34px; right:-22px; width:112px; height:112px; border-radius:50%; background:var(--yellow); transform:rotate(12deg); font-size:1rem; animation:wobble 4s ease-in-out infinite; }
-  .sticker.flat { top:38%; left:-30px; background:var(--blue); color:#fff; border-radius:10px; padding:6px 12px; transform:rotate(-7deg); font-size:.95rem; }
-  @keyframes wobble { 50% { transform:rotate(-6deg) scale(1.05); } }
-  .ticker { background:var(--ink); color:var(--lime); border-block:var(--b); overflow:hidden; white-space:nowrap; margin:10px 0 0; transform:rotate(-1deg); }
-  .ticker div { display:inline-block; padding:12px 0; font-family:var(--display); font-weight:800; font-size:1.3rem; animation:tick 38s linear infinite; }
-  .ticker span { margin:0 18px; } .ticker span:nth-child(even) { color:var(--pink); }
   @keyframes tick { to { transform:translateX(-50%); } }
-  #plan { scroll-margin-top:80px; }
-  .plan-intro { text-align:center; max-width:640px; margin:0 auto; font-size:1.05rem; }
-  .recent a { font-weight:700; }
-  @media (max-width:860px) {
-    .hero { grid-template-columns:1fr; gap:44px; padding-top:36px; }
-    .vidcard { --rot:1.5deg; margin:0 8px; }
-    .doodle.d1, .doodle.d3 { display:none; }
-    .sticker.round { width:88px; height:88px; font-size:.82rem; top:-30px; right:-10px; }
-    .sticker.flat { left:-10px; top:30%; font-size:.85rem; }
+  #plan { scroll-margin-top:calc(var(--hh) + 16px); }
+  .plan-intro { text-align:center; max-width:620px; margin:0 auto; color:var(--muted); }
+  .steps { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; margin:36px 0 8px; }
+  .step { background:var(--glass); border:1px solid var(--line); border-radius:var(--r); padding:22px 20px 20px; }
+  .step b.n { display:block; font-family:var(--mono); font-size:.8rem; color:var(--accent); margin-bottom:10px; }
+  .step h3 { font-size:1.25rem; margin:0 0 6px; }
+  .step p { margin:0; font-size:.94rem; color:var(--muted); }
+  .recent a { font-weight:500; }
+  @media (max-width:820px) {
+    .hero .inner { grid-template-columns:1fr; padding-bottom:70px; }
+    .hero .side { align-items:flex-start; }
+    .hero .clips { justify-content:flex-start; }
+    .hero .hint { display:none; }
+    .steps { grid-template-columns:1fr; }
   }
 </style>
 @endpush
@@ -66,35 +57,34 @@
       "3 days in Acadia National Park from Boston. Sunrise on Cadillac Mountain, an easy coastal hike, lobster that isn't overpriced.",
       "Weekend road trip from Phoenix to the Grand Canyon South Rim and Sedona. Two easy hikes and a sunset viewpoint.",
   ];
-  $clips = [['vid-5', '🌲 forest trail'], ['vid-2', '🏜️ dunes'], ['vid-3', '🍂 fall colors'], ['vid-1', '🌊 beach'], ['vid-4', '🌃 city nights']];
+  $clips = [['vid-1', '🌊 ocean'], ['vid-2', '🏜️ dunes'], ['vid-5', '🌲 forest'], ['vid-3', '🍂 fall colors'], ['vid-4', '🌃 city nights']];
   $parks = ['zion', 'yosemite', 'grand canyon', 'acadia', 'yellowstone', 'arches', 'glacier', 'joshua tree', 'great smoky mtns', 'olympic', 'bryce canyon', 'rocky mountain'];
 @endphp
 
 @section('hero')
-<section class="hero">
-  <div class="glow" aria-hidden="true"></div><div class="grain" aria-hidden="true"></div>
-  <span class="doodle d1" aria-hidden="true">★</span><span class="doodle d2" aria-hidden="true">✿</span><span class="doodle d3" aria-hidden="true">✦</span>
-  <div>
-    <span class="tag mono">✦ ai trip planner · fact-checked</span>
-    <h1>trips that <span class="hl" data-bouncy>actually</span> <span class="ul">work.</span></h1>
-    <p class="lead">Tell it your vibe in plain words. Get a day-by-day plan where every hike, drive, closure and forecast is checked against live sources. No made-up stops, no 11 pm hikes.</p>
-    <div class="ctas">
-      <a href="#plan" class="btn" data-magnetic>plan my trip →</a>
-      <a href="{{ route('about') }}" class="btn alt" data-magnetic>how it works</a>
+<section class="hero" data-ripple style="background-image:url('/videos/{{ $clips[0][0] }}.jpg')">
+  <video id="hero-video" src="/videos/{{ $clips[0][0] }}.mp4" poster="/videos/{{ $clips[0][0] }}.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <span class="hint" aria-hidden="true">move your cursor ✦</span>
+  <div class="inner">
+    <div>
+      <span class="tag"><i></i>ai trip planner · live-checked</span>
+      <h1>trips that <span class="hl" data-bouncy>actually</span> work.</h1>
+      <p class="lead">Tell it your vibe in plain words. Get a day-by-day plan where every hike, drive, closure and forecast is checked against live sources. No made-up stops, no 11 pm hikes.</p>
+      <div class="ctas">
+        <a href="#plan" class="btn" data-magnetic>plan my trip →</a>
+        <a href="{{ route('about') }}" class="btn alt" data-magnetic>how it works</a>
+      </div>
     </div>
-    <div class="perks"><span>✓ free</span><span>✓ no sign-up</span><span>✓ GPX + KML maps</span></div>
-  </div>
-  <div class="vidcard" data-tilt>
-    <div class="sticker round" aria-hidden="true">0 made-up<br>facts</div>
-    <div class="sticker flat" aria-hidden="true">live-checked ✓</div>
-    <div class="bar" aria-hidden="true"><b></b><b></b><b></b><span id="now-playing">now playing: {{ $clips[0][1] }}</span></div>
-    <video id="hero-video" src="/videos/{{ $clips[0][0] }}.mp4" poster="/videos/{{ $clips[0][0] }}.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
-    <div class="clips" role="group" aria-label="Background video">
-      @foreach ($clips as $i => [$file, $name])
-        <button type="button" data-sparkle data-src="/videos/{{ $file }}" aria-pressed="{{ $i === 0 ? 'true' : 'false' }}">{{ $name }}</button>
-      @endforeach
+    <div class="side">
+      <span class="now" id="now-playing" aria-live="polite">now playing: {{ $clips[0][1] }}</span>
+      <div class="clips" role="group" aria-label="Background video">
+        @foreach ($clips as $i => [$file, $name])
+          <button type="button" data-sparkle data-src="/videos/{{ $file }}" aria-pressed="{{ $i === 0 ? 'true' : 'false' }}">{{ $name }}</button>
+        @endforeach
+      </div>
     </div>
   </div>
+  <span class="scroll" aria-hidden="true"></span>
 </section>
 <div class="ticker" aria-hidden="true"><div>@foreach (array_merge($parks, $parks) as $p)<span>{{ $p }}</span><span>✦</span>@endforeach</div></div>
 @endsection
@@ -102,20 +92,22 @@
 @push('scripts')
 <script>
   (() => {
+    const hero = document.querySelector('.hero');
     const video = document.getElementById('hero-video');
     const label = document.getElementById('now-playing');
-    document.querySelectorAll('.vidcard .clips button').forEach(btn => btn.addEventListener('click', () => {
-      document.querySelector('.vidcard .clips [aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+    document.querySelectorAll('.hero .clips button').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelector('.hero .clips [aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
       btn.setAttribute('aria-pressed', 'true');
       label.textContent = 'now playing: ' + btn.textContent;
+      hero.style.backgroundImage = `url('${btn.dataset.src}.jpg')`;
       video.poster = btn.dataset.src + '.jpg';
       video.src = btn.dataset.src + '.mp4';
-      video.play().catch(() => {});
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) video.play().catch(() => {});
     }));
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) video.pause();
     @if ($errors->any()) document.getElementById('plan').scrollIntoView(); @endif
   })();
 </script>
+<script src="/hero-ripple.js" defer></script>
 @endpush
 
 @section('content')
@@ -145,7 +137,7 @@
   </div>
   @if ($errors->any())<p class="error">{{ $errors->first() }}</p>@endif
   @if ($canPlan)
-    <p style="margin-top:18px"><button type="submit" class="lime" data-magnetic data-sparkle>plan my trip →</button> <span class="muted small">Takes a few minutes: every item is looked up and checked.</span></p>
+    <p style="margin-top:18px"><button type="submit" data-magnetic data-sparkle>plan my trip →</button> <span class="muted small">Takes a few minutes: every item is looked up and checked.</span></p>
   @else
     <p class="error" style="margin-top:18px">{{ $closedMessage }}</p>
   @endif

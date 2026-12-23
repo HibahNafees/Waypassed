@@ -147,7 +147,7 @@
     <script>
       const days = {!! json_encode($mapDays, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};
       const routes = @json((object) ($trip->routes ?? []));
-      const colors = ['#1f6f5c', '#b5562b', '#3b5bab', '#8a3f8f', '#7a6a12', '#2a7f99', '#a33a3a'];
+      const colors = ['#5cffc8', '#ffb35c', '#7fa8ff', '#ff7ac8', '#e8ff5c', '#5ce1ff', '#ff7a6b'];
       const map = L.map('map');
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
       const bounds = [];
@@ -156,7 +156,7 @@
         if (routes[i]) L.polyline(routes[i].map(([lon, lat]) => [lat, lon]), { color, weight: 4, opacity: .8 }).addTo(map).bindTooltip('Day ' + (i + 1));
         stops.forEach(s => {
           bounds.push([s.lat, s.lon]);
-          L.circleMarker([s.lat, s.lon], { radius: 6, color, fillColor: '#fff', fillOpacity: 1, weight: 3 })
+          L.circleMarker([s.lat, s.lon], { radius: 6, color, fillColor: '#0b0d0e', fillOpacity: 1, weight: 3 })
             .addTo(map).bindPopup('<strong>' + s.name.replace(/[<>&]/g, '') + '</strong><br>Day ' + (i + 1) + ' · ' + s.kind);
         });
       });
