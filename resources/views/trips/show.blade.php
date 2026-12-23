@@ -147,7 +147,7 @@
     <script>
       const days = {!! json_encode($mapDays, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};
       const routes = @json((object) ($trip->routes ?? []));
-      const colors = ['#b69cff', '#ffb35c', '#7fa8ff', '#ff7ac8', '#e8ff5c', '#5ce1ff', '#ff7a6b'];
+      const colors = ['#ff8a4c', '#5ee0a0', '#7fa8ff', '#ff7ac8', '#e8ff5c', '#5ce1ff', '#ff7a6b'];
       const map = L.map('map');
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
       const bounds = [];
