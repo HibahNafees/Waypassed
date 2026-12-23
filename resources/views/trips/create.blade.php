@@ -25,8 +25,9 @@
   .hero .dots button::before { content:""; width:12px; height:12px; border-radius:50%; background:rgba(255,255,255,.35); border:1px solid rgba(255,255,255,.55); transition:background .3s, box-shadow .3s, scale .3s; }
   .hero .dots button:hover::before { background:rgba(255,255,255,.7); }
   .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(182,156,255,.8); scale:1.25; }
-  .hero .ripple-canvas, .hero video { transition:opacity .35s ease; }
-  .hero.switching .ripple-canvas, .hero.switching video { opacity:0; }
+  /* Two stacked clips crossfade straight into each other; the next one is already loaded and playing (T-229). */
+  .hero video { opacity:0; transition:opacity 1.2s ease; }
+  .hero video.on { opacity:1; }
   .hero .hint { position:absolute; top:calc(var(--hh) + 22px); right:24px; font-family:var(--mono); font-size:.72rem; color:rgba(242,244,243,.7); letter-spacing:.06em; }
   .hero .scroll { position:absolute; right:28px; bottom:24px; translate:-50% 0; width:22px; height:36px; border:1.5px solid rgba(255,255,255,.5); border-radius:12px; }
   .hero .scroll::after { content:""; position:absolute; left:50%; top:7px; width:3px; height:7px; margin-left:-1.5px; border-radius:2px; background:#fff; animation:scrolly 1.8s ease-in-out infinite; }
@@ -65,7 +66,8 @@
 
 @section('hero')
 <section class="hero" data-ripple style="background-image:url('/videos/{{ $clips[0][0] }}.jpg')">
-  <video id="hero-video" src="/videos/{{ $clips[0][0] }}.mp4" poster="/videos/{{ $clips[0][0] }}.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <video class="on" src="/videos/{{ $clips[0][0] }}.mp4" poster="/videos/{{ $clips[0][0] }}.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+  <video src="/videos/{{ $clips[1][0] }}.mp4" poster="/videos/{{ $clips[1][0] }}.jpg" muted loop playsinline preload="auto" aria-hidden="true"></video>
   <span class="hint" aria-hidden="true">move your cursor ✦</span>
   <div class="inner">
     <div>
@@ -92,24 +94,33 @@
 <script>
   (() => {
     const hero = document.querySelector('.hero');
-    const video = document.getElementById('hero-video');
+    const vids = [...hero.querySelectorAll('video')];
     const dots = [...document.querySelectorAll('.hero .dots button')];
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const EVERY = 6000; // ms per clip
-    let current = 0, timer;
+    const FADE = 1200;  // crossfade length, matches the CSS and hero-ripple.js
+    let current = 0, timer, active = 0, token = 0;
+    // autoplay off before reloading, or the hidden clip would start playing in the background.
+    const load = (v, src) => { v.autoplay = false; if (!v.src.endsWith(src + '.mp4')) { v.poster = src + '.jpg'; v.src = src + '.mp4'; v.load(); } };
+    // Crossfade: start the hidden clip from the top, wait for its first frame, then fade it in over the playing one.
+    // Once the fade is over, the old element quietly loads the clip after that, so the next switch is instant too.
     const show = (i) => {
       current = (i + dots.length) % dots.length;
       dots.forEach((d, j) => d.setAttribute('aria-current', j === current ? 'true' : 'false'));
-      const src = dots[current].dataset.src;
-      hero.classList.add('switching');
-      setTimeout(() => {
+      const src = dots[current].dataset.src, inc = vids[1 - active], out = vids[active], my = ++token;
+      load(inc, src);
+      if (inc.currentTime > 0) { try { inc.currentTime = 0; } catch {} } // rewinding briefly unloads the frame, so only when needed
+      if (!still) inc.play().catch(() => {});
+      let done = false;
+      const swap = () => {
+        if (done || my !== token) return; done = true;
+        active = 1 - active;
+        inc.classList.add('on'); out.classList.remove('on');
         hero.style.backgroundImage = `url('${src}.jpg')`;
-        video.poster = src + '.jpg';
-        video.src = src + '.mp4';
-        if (!still) video.play().catch(() => {});
-        video.addEventListener('loadeddata', () => hero.classList.remove('switching'), { once: true });
-        setTimeout(() => hero.classList.remove('switching'), 1200); // never stay dark if the clip is slow
-      }, 350);
+        setTimeout(() => { if (my !== token) return; out.pause(); load(out, dots[(current + 1) % dots.length].dataset.src); }, FADE + 50);
+      };
+      if (inc.readyState >= 2) swap();
+      else { ['loadeddata', 'seeked', 'playing'].forEach(ev => inc.addEventListener(ev, swap, { once: true })); setTimeout(swap, 2500); } // slow clip: fade to its poster
     };
     const schedule = () => { clearInterval(timer); if (!still) timer = setInterval(() => { if (!document.hidden) show(current + 1); }, EVERY); };
     dots.forEach((d, i) => d.addEventListener('click', () => { show(i); schedule(); }));

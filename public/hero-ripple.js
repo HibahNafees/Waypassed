@@ -1,13 +1,15 @@
 // Full-screen hero video that ripples under the cursor (T-219).
 // The <video> plays hidden; WebGL draws its frames to a canvas, bending them with
 // expanding ripples dropped where the pointer moves, plus a slight drift toward the
-// cursor. No WebGL, or reduced motion: the plain <video> stays visible instead.
+// cursor. Two clips are blended while the page crossfades from one to the next (T-229).
+// No WebGL, or reduced motion: the plain <video> elements stay visible instead.
 (() => {
   const hero = document.querySelector('[data-ripple]');
   if (!hero) return;
-  const video = hero.querySelector('video');
+  const vids = [...hero.querySelectorAll('video')];
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (still) { video.removeAttribute('autoplay'); video.pause(); return; }
+  if (still) { vids.forEach(v => { v.removeAttribute('autoplay'); v.pause(); }); return; }
+  const FADE = 1.2; // seconds, matches the page's crossfade
 
   const canvas = document.createElement('canvas');
   canvas.className = 'ripple-canvas';
@@ -23,7 +25,7 @@
     precision mediump float;
     #endif
     varying vec2 v;
-    uniform sampler2D tex; uniform vec2 res; uniform vec2 media; uniform float time; uniform vec2 mouse; uniform float hover;
+    uniform sampler2D tex0; uniform sampler2D tex1; uniform float blend; uniform vec2 res; uniform vec2 media0; uniform vec2 media1; uniform float time; uniform vec2 mouse; uniform float hover;
     uniform vec3 drops[${MAX}];
     void main(){
       vec2 uv = v; uv.y = 1. - uv.y;
@@ -48,11 +50,10 @@
       // Drift toward the cursor, inside a slightly zoomed frame so no edges show.
       vec2 drift = (mouse - .5) * .03;
       vec2 c = (uv - .5) / 1.05 + .5 + drift + off;
-      // object-fit: cover
-      float r = (res.x / res.y) / (media.x / media.y);
-      vec2 s = r > 1. ? vec2(1., 1. / r) : vec2(r, 1.);
-      vec2 t = (c - .5) * s + .5;
-      vec3 col = texture2D(tex, t).rgb;
+      // object-fit: cover, per clip
+      float r0 = (res.x / res.y) / (media0.x / media0.y), r1 = (res.x / res.y) / (media1.x / media1.y);
+      vec2 s0 = r0 > 1. ? vec2(1., 1. / r0) : vec2(r0, 1.), s1 = r1 > 1. ? vec2(1., 1. / r1) : vec2(r1, 1.);
+      vec3 col = mix(texture2D(tex0, (c - .5) * s0 + .5).rgb, texture2D(tex1, (c - .5) * s1 + .5).rgb, smoothstep(0., 1., blend));
       col += vec3(.75, .95, 1.) * max(shine, 0.) * .5;   // light catching the wave tops
       gl_FragColor = vec4(col, 1.);
     }`;
@@ -67,17 +68,35 @@
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = n => gl.getUniformLocation(prog, n);
-  const uRes = U('res'), uMedia = U('media'), uTime = U('time'), uMouse = U('mouse'), uDrops = U('drops'), uHover = U('hover');
+  const uRes = U('res'), uMedia = [U('media0'), U('media1')], uBlend = U('blend'), uTime = U('time'), uMouse = U('mouse'), uDrops = U('drops'), uHover = U('hover');
 
-  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const texs = [0, 1].map(i => {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
+    gl.uniform1i(U('tex' + i), i);
+    return t;
+  });
 
-  // Until the video has frames (slow network, or no H.264 support), draw its poster image.
-  let poster = null;
-  const loadPoster = () => { const img = new Image(); img.onload = () => { poster = img; }; img.src = video.poster; };
-  loadPoster();
-  video.addEventListener('emptied', () => { poster = null; loadPoster(); });
+  // Until a clip has frames (slow network, or no H.264 support), draw its poster image.
+  const posters = {};
+  const posterOf = v => {
+    const url = v.poster; if (!url) return null;
+    if (!posters[url]) { const img = new Image(); posters[url] = img; img.src = url; }
+    return posters[url].complete && posters[url].naturalWidth ? posters[url] : null;
+  };
+  const media = [[16, 9], [16, 9]];
+  const upload = i => {
+    const v = vids[i]; if (!v) return false;
+    const src = v.readyState >= 2 ? v : posterOf(v);
+    if (!src) return false;
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    media[i] = [src.videoWidth || src.naturalWidth || 16, src.videoHeight || src.naturalHeight || 9];
+    return true;
+  };
+  let blend = vids[1] && vids[1].classList.contains('on') ? 1 : 0;
 
   const drops = new Float32Array(MAX * 3); let next = 0;
   const t0 = performance.now(); const now = () => (performance.now() - t0) / 1000;
@@ -106,20 +125,27 @@
   let started = false, lastT = 0;
   function frame() {
     if (!visible || document.hidden) return;
-    const src = video.readyState >= 2 ? video : poster;
-    if (src) {
-      try {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
-      } catch { return fallback(); }
+    // Which clip is showing: the page marks it with .on. Ease blend toward it over FADE seconds.
+    const t = now(), raw = t - lastT, dt = Math.min(raw, .1); lastT = t;
+    const goal = vids[1] && vids[1].classList.contains('on') ? 1 : 0;
+    const step = Math.min(raw, .25) / FADE; // its own cap, so slow devices still finish the fade on time
+    blend += Math.sign(goal - blend) * Math.min(Math.abs(goal - blend), step);
+    // Only feed the GPU the clips that are visible: one normally, both during a crossfade.
+    let ok;
+    try {
+      const need0 = blend < 1, need1 = blend > 0;
+      ok = (need0 ? upload(0) : true) && (need1 ? upload(1) : true);
+    } catch { return fallback(); }
+    if (ok) {
       if (!started) { started = true; resize(); hero.classList.add('rippling'); }
       // Ease toward the cursor by elapsed time, not per frame, so it settles in about a second at any frame rate
       // and then stops completely: nothing moves while the cursor is still (T-221).
-      const t = now(), dt = Math.min(t - lastT, .1); lastT = t;
       const k = 1 - Math.exp(-dt * 6);
       mouse[0] += (target[0] - mouse[0]) * k; mouse[1] += (target[1] - mouse[1]) * k;
       if (Math.abs(target[0] - mouse[0]) < 1e-4 && Math.abs(target[1] - mouse[1]) < 1e-4) mouse = target.slice();
       gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform2f(uMedia, src.videoWidth || src.naturalWidth || 16, src.videoHeight || src.naturalHeight || 9);
+      gl.uniform2f(uMedia[0], media[0][0], media[0][1]); gl.uniform2f(uMedia[1], media[1][0], media[1][1]);
+      gl.uniform1f(uBlend, blend);
       gl.uniform1f(uTime, now());
       hover += (hoverTarget - hover) * k; if (Math.abs(hoverTarget - hover) < 1e-3) hover = hoverTarget;
       gl.uniform2f(uMouse, mouse[0], mouse[1]);
@@ -131,7 +157,7 @@
   }
   function fallback() { hero.classList.remove('rippling'); canvas.remove(); }
 
-  video.insertAdjacentElement('afterend', canvas);
+  vids[vids.length - 1].insertAdjacentElement('afterend', canvas);
   resize();
   requestAnimationFrame(frame);
 })();
