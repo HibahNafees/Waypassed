@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="alternate icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#0b0d0e">
+<meta property="og:image" content="{{ url('/logo-512.png') }}">
 <title>@yield('title', 'Waypassed · trips that actually work')</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
@@ -21,7 +23,7 @@
   header.top .wrap { display:flex; align-items:center; justify-content:space-between; gap:12px; height:100%; padding:0 24px; max-width:1240px; }
   header.top a { color:var(--text); text-decoration:none; }
   header.top .logo { white-space:nowrap; font-family:var(--display); font-size:1.35rem; font-weight:800; letter-spacing:-.02em; display:flex; align-items:center; gap:9px; }
-  header.top .logo i { font-style:normal; color:var(--accent); text-shadow:0 0 14px rgba(92,255,200,.7); }
+  header.top .logo img { display:block; width:34px; height:34px; border-radius:9px; filter:drop-shadow(0 0 10px rgba(92,255,200,.35)); transition:transform .3s; } header.top .logo:hover img { transform:scale(1.08); }
   header.top nav { display:flex; gap:4px; }
   header.top nav a { white-space:nowrap; font-size:.93rem; padding:7px 14px; border-radius:99px; color:var(--muted); transition:color .2s, background .2s; }
   header.top nav a:hover { color:var(--text); background:var(--glass); }
@@ -101,7 +103,7 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><i aria-hidden="true">✦</i>waypassed</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><img src="/logo.svg" alt="" width="34" height="34">waypassed</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
 @yield('hero')
 <main class="wrap">@yield('content')</main>
 <footer class="site">Trail and road conditions change: confirm with the park before you go. <a href="{{ route('about') }}#safety">Safety</a> · <a href="{{ route('about') }}#affiliate">Booking links</a></footer>
