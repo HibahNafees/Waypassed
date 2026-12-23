@@ -86,13 +86,14 @@
     if (!posters[url]) { const img = new Image(); posters[url] = img; img.src = url; }
     return posters[url].complete && posters[url].naturalWidth ? posters[url] : null;
   };
-  const media = [[16, 9], [16, 9]];
+  const media = [[16, 9], [16, 9]], has = [false, false];
   const upload = i => {
     const v = vids[i]; if (!v) return false;
     const src = v.readyState >= 2 ? v : posterOf(v);
     if (!src) return false;
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+    has[i] = true;
     media[i] = [src.videoWidth || src.naturalWidth || 16, src.videoHeight || src.naturalHeight || 9];
     return true;
   };
@@ -134,7 +135,9 @@
     let ok;
     try {
       const need0 = blend < 1, need1 = blend > 0;
-      ok = (need0 ? upload(0) : true) && (need1 ? upload(1) : true);
+      // A clip with no fresh frame keeps its last one, so the picture never freezes waiting on it.
+      const a = need0 ? upload(0) || has[0] : true, b = need1 ? upload(1) || has[1] : true;
+      ok = (a && b) || (has[0] || has[1]);
     } catch { return fallback(); }
     if (ok) {
       if (!started) { started = true; resize(); hero.classList.add('rippling'); }

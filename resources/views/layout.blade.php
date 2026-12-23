@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/logo.svg" type="image/svg+xml"><link rel="alternate icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#0b0d0e">
+<link rel="icon" href="/logo.svg?v={{ substr(md5_file(public_path('logo.svg')), 0, 8) }}" type="image/svg+xml"><link rel="alternate icon" href="/favicon.ico?v={{ substr(md5_file(public_path('favicon.ico')), 0, 8) }}"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ substr(md5_file(public_path('apple-touch-icon.png')), 0, 8) }}"><meta name="theme-color" content="#0b0d0e">
 <meta property="og:image" content="{{ url('/logo-512.png') }}">
 <title>@yield('title', 'Waypassed · trips that actually work')</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -103,11 +103,11 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><img src="/logo.svg" alt="" width="34" height="34">waypassed</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="logo" href="{{ route('trips.create') }}"><img src="/logo.svg?v={{ substr(md5_file(public_path('logo.svg')), 0, 8) }}" alt="" width="34" height="34">waypassed</a><nav><a href="{{ route('trips.create') }}" @if (request()->routeIs('trips.create')) aria-current="page" @endif>plan</a><a href="{{ route('about') }}" @if (request()->routeIs('about')) aria-current="page" @endif>how it works</a><a href="{{ route('privacy') }}" @if (request()->routeIs('privacy')) aria-current="page" @endif>privacy</a></nav></div></header>
 @yield('hero')
 <main class="wrap">@yield('content')</main>
 <footer class="site">Trail and road conditions change: confirm with the park before you go. <a href="{{ route('about') }}#safety">Safety</a> · <a href="{{ route('about') }}#affiliate">Booking links</a></footer>
-<script src="/fx.js" defer></script>
+<script src="/fx.js?v={{ substr(md5_file(public_path('fx.js')), 0, 8) }}" defer></script>
 @stack('scripts')
 </body>
 </html>

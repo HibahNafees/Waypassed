@@ -128,7 +128,7 @@
     @if ($errors->any()) document.getElementById('plan').scrollIntoView(); @endif
   })();
 </script>
-<script src="/hero-ripple.js" defer></script>
+<script src="/hero-ripple.js?v={{ substr(md5_file(public_path('hero-ripple.js')), 0, 8) }}" defer></script>
 @endpush
 
 @section('content')
