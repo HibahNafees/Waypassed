@@ -14,7 +14,7 @@
   .hero .tag i { width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); font-style:normal; animation:pulse 2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity:.35; } }
   .hero h1 { font-size:clamp(3rem, 9vw, 7.4rem); line-height:.92; letter-spacing:-.045em; margin:.22em 0 .22em; text-shadow:0 4px 40px rgba(0,0,0,.35); }
-  .hero h1 .hl { display:inline-block; white-space:nowrap; color:var(--accent); text-shadow:0 0 40px rgba(92,255,200,.45); }
+  .hero h1 .hl { display:inline-block; white-space:nowrap; color:var(--accent); text-shadow:0 0 40px rgba(182,156,255,.45); }
   .hero .lead { font-size:clamp(1.02rem, 1.7vw, 1.2rem); max-width:560px; margin:0 0 1.5em; color:rgba(242,244,243,.86); }
   .hero .ctas { display:flex; flex-wrap:wrap; gap:12px; }
   .hero .ctas .btn { font-size:1.04rem; padding:14px 28px; }
@@ -24,7 +24,7 @@
   .hero .dots button:hover { box-shadow:none; }
   .hero .dots button::before { content:""; width:12px; height:12px; border-radius:50%; background:rgba(255,255,255,.35); border:1px solid rgba(255,255,255,.55); transition:background .3s, box-shadow .3s, scale .3s; }
   .hero .dots button:hover::before { background:rgba(255,255,255,.7); }
-  .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(92,255,200,.8); scale:1.25; }
+  .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(182,156,255,.8); scale:1.25; }
   .hero .ripple-canvas, .hero video { transition:opacity .35s ease; }
   .hero.switching .ripple-canvas, .hero.switching video { opacity:0; }
   .hero .hint { position:absolute; top:calc(var(--hh) + 22px); right:24px; font-family:var(--mono); font-size:.72rem; color:rgba(242,244,243,.7); letter-spacing:.06em; }
