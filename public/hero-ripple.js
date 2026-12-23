@@ -32,23 +32,19 @@
       for (int i = 0; i < ${MAX}; i++) {
         vec3 d = drops[i];
         float age = time - d.z;
-        if (d.z <= 0. || age > 3.2) continue;
+        if (d.z <= 0. || age > 1.8) continue;
         vec2 diff = (uv - d.xy) * vec2(aspect, 1.);
         float dist = length(diff);
         float front = age * .32;                      // ring radius grows over time
         float ring = exp(-pow((dist - front) * 9., 2.));
-        float w = sin((dist - front) * 48.) * ring * exp(-age * 1.2) * .026;
+        float w = sin((dist - front) * 48.) * ring * exp(-age * 2.4) * .026;
         off += normalize(diff + 1e-5) * w / vec2(aspect, 1.);
         shine += w * 9.;
       }
-      // Soft lens that follows the cursor: the scene bulges and swirls a little under it.
+      // Soft lens under the cursor: a still bulge that only moves when the cursor does (T-221).
       vec2 md = (uv - mouse) * vec2(aspect, 1.);
-      float ml = length(md);
-      float lens = smoothstep(.22, 0., ml) * hover;
-      float ang = lens * .35 * sin(time * 1.3);
-      mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
-      off += ((rot * md) - md) / vec2(aspect, 1.) - md / vec2(aspect, 1.) * lens * .12;
-      shine += lens * .05;
+      float lens = smoothstep(.22, 0., length(md)) * hover;
+      off -= md / vec2(aspect, 1.) * lens * .12;
       // Drift toward the cursor, inside a slightly zoomed frame so no edges show.
       vec2 drift = (mouse - .5) * .03;
       vec2 c = (uv - .5) / 1.05 + .5 + drift + off;
@@ -81,7 +77,7 @@
   let poster = null;
   const loadPoster = () => { const img = new Image(); img.onload = () => { poster = img; }; img.src = video.poster; };
   loadPoster();
-  video.addEventListener('emptied', loadPoster);
+  video.addEventListener('emptied', () => { poster = null; loadPoster(); });
 
   const drops = new Float32Array(MAX * 3); let next = 0;
   const t0 = performance.now(); const now = () => (performance.now() - t0) / 1000;
@@ -107,7 +103,7 @@
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) requestAnimationFrame(frame); }).observe(hero);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) requestAnimationFrame(frame); });
 
-  let started = false, ambient = 0;
+  let started = false, lastT = 0;
   function frame() {
     if (!visible || document.hidden) return;
     const src = video.readyState >= 2 ? video : poster;
@@ -116,13 +112,16 @@
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
       } catch { return fallback(); }
       if (!started) { started = true; resize(); hero.classList.add('rippling'); }
-      // A gentle ripple now and then, so the scene moves even before anyone touches it.
-      if (now() - ambient > 2.6) { drop(.25 + Math.random() * .5, .45 + Math.random() * .35); ambient = now(); }
-      mouse[0] += (target[0] - mouse[0]) * .06; mouse[1] += (target[1] - mouse[1]) * .06;
+      // Ease toward the cursor by elapsed time, not per frame, so it settles in about a second at any frame rate
+      // and then stops completely: nothing moves while the cursor is still (T-221).
+      const t = now(), dt = Math.min(t - lastT, .1); lastT = t;
+      const k = 1 - Math.exp(-dt * 6);
+      mouse[0] += (target[0] - mouse[0]) * k; mouse[1] += (target[1] - mouse[1]) * k;
+      if (Math.abs(target[0] - mouse[0]) < 1e-4 && Math.abs(target[1] - mouse[1]) < 1e-4) mouse = target.slice();
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform2f(uMedia, src.videoWidth || src.naturalWidth || 16, src.videoHeight || src.naturalHeight || 9);
       gl.uniform1f(uTime, now());
-      hover += (hoverTarget - hover) * .05;
+      hover += (hoverTarget - hover) * k; if (Math.abs(hoverTarget - hover) < 1e-3) hover = hoverTarget;
       gl.uniform2f(uMouse, mouse[0], mouse[1]);
       gl.uniform1f(uHover, hover);
       gl.uniform3fv(uDrops, drops);

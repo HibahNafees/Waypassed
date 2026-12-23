@@ -9,7 +9,7 @@
   .hero::after { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
                  background:linear-gradient(180deg, rgba(11,13,14,.55) 0%, rgba(11,13,14,0) 22%, rgba(11,13,14,0) 45%, rgba(11,13,14,.82) 88%, var(--bg) 100%),
                             radial-gradient(70% 60% at 15% 85%, rgba(11,13,14,.55), transparent 70%); }
-  .hero .inner { width:100%; max-width:1240px; margin:0 auto; padding:0 24px 72px; display:grid; grid-template-columns:1fr auto; gap:32px; align-items:end; }
+  .hero .inner { width:100%; max-width:1240px; margin:0 auto; padding:0 24px 96px; }
   .hero .tag { display:inline-flex; align-items:center; gap:8px; font-family:var(--mono); font-size:.78rem; letter-spacing:.04em; color:var(--text); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); border-radius:99px; padding:6px 14px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
   .hero .tag i { width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); font-style:normal; animation:pulse 2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity:.35; } }
@@ -18,14 +18,17 @@
   .hero .lead { font-size:clamp(1.02rem, 1.7vw, 1.2rem); max-width:560px; margin:0 0 1.5em; color:rgba(242,244,243,.86); }
   .hero .ctas { display:flex; flex-wrap:wrap; gap:12px; }
   .hero .ctas .btn { font-size:1.04rem; padding:14px 28px; }
-  .hero .side { display:flex; flex-direction:column; align-items:flex-end; gap:12px; }
-  .hero .now { font-family:var(--mono); font-size:.74rem; color:var(--muted); letter-spacing:.05em; }
-  .hero .clips { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:430px; }
-  .hero .clips button { background:rgba(255,255,255,.08); color:var(--text); border:1px solid rgba(255,255,255,.2); padding:8px 14px; font-size:.86rem; font-weight:500; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
-  .hero .clips button:hover { background:rgba(255,255,255,.16); box-shadow:none; }
-  .hero .clips button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+  /* Five dots: which clip is playing; the clips change on their own every few seconds (T-221). */
+  .hero .dots { position:absolute; left:50%; bottom:20px; translate:-50% 0; display:flex; gap:0; z-index:1; }
+  .hero .dots button { width:28px; height:28px; padding:0; border:0; border-radius:50%; background:none; display:grid; place-items:center; }
+  .hero .dots button:hover { box-shadow:none; }
+  .hero .dots button::before { content:""; width:12px; height:12px; border-radius:50%; background:rgba(255,255,255,.35); border:1px solid rgba(255,255,255,.55); transition:background .3s, box-shadow .3s, scale .3s; }
+  .hero .dots button:hover::before { background:rgba(255,255,255,.7); }
+  .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(92,255,200,.8); scale:1.25; }
+  .hero .ripple-canvas, .hero video { transition:opacity .35s ease; }
+  .hero.switching .ripple-canvas, .hero.switching video { opacity:0; }
   .hero .hint { position:absolute; top:calc(var(--hh) + 22px); right:24px; font-family:var(--mono); font-size:.72rem; color:rgba(242,244,243,.7); letter-spacing:.06em; }
-  .hero .scroll { position:absolute; left:50%; bottom:20px; translate:-50% 0; width:22px; height:36px; border:1.5px solid rgba(255,255,255,.5); border-radius:12px; }
+  .hero .scroll { position:absolute; right:28px; bottom:24px; translate:-50% 0; width:22px; height:36px; border:1.5px solid rgba(255,255,255,.5); border-radius:12px; }
   .hero .scroll::after { content:""; position:absolute; left:50%; top:7px; width:3px; height:7px; margin-left:-1.5px; border-radius:2px; background:#fff; animation:scrolly 1.8s ease-in-out infinite; }
   @keyframes scrolly { 60% { transform:translateY(10px); opacity:0; } }
   .ticker { overflow:hidden; white-space:nowrap; border-block:1px solid var(--line); background:var(--bg2); }
@@ -42,9 +45,8 @@
   .step p { margin:0; font-size:.94rem; color:var(--muted); }
   .recent a { font-weight:500; }
   @media (max-width:820px) {
-    .hero .inner { grid-template-columns:1fr; padding-bottom:70px; }
-    .hero .side { align-items:flex-start; }
-    .hero .clips { justify-content:flex-start; }
+    .hero .inner { padding-bottom:84px; }
+    .hero .scroll { display:none; }
     .hero .hint { display:none; }
     .steps { grid-template-columns:1fr; }
   }
@@ -57,7 +59,7 @@
       "3 days in Acadia National Park from Boston. Sunrise on Cadillac Mountain, an easy coastal hike, lobster that isn't overpriced.",
       "Weekend road trip from Phoenix to the Grand Canyon South Rim and Sedona. Two easy hikes and a sunset viewpoint.",
   ];
-  $clips = [['vid-1', '🌊 ocean'], ['vid-2', '🏜️ dunes'], ['vid-5', '🌲 forest'], ['vid-3', '🍂 fall colors'], ['vid-4', '🌃 city nights']];
+  $clips = [['vid-1', 'ocean'], ['vid-2', 'sand dunes'], ['vid-5', 'forest'], ['vid-3', 'fall colors'], ['vid-4', 'city at night']];
   $parks = ['zion', 'yosemite', 'grand canyon', 'acadia', 'yellowstone', 'arches', 'glacier', 'joshua tree', 'great smoky mtns', 'olympic', 'bryce canyon', 'rocky mountain'];
 @endphp
 
@@ -75,14 +77,11 @@
         <a href="{{ route('about') }}" class="btn alt" data-magnetic>how it works</a>
       </div>
     </div>
-    <div class="side">
-      <span class="now" id="now-playing" aria-live="polite">now playing: {{ $clips[0][1] }}</span>
-      <div class="clips" role="group" aria-label="Background video">
-        @foreach ($clips as $i => [$file, $name])
-          <button type="button" data-sparkle data-src="/videos/{{ $file }}" aria-pressed="{{ $i === 0 ? 'true' : 'false' }}">{{ $name }}</button>
-        @endforeach
-      </div>
-    </div>
+  </div>
+  <div class="dots" role="group" aria-label="Background video">
+    @foreach ($clips as $i => [$file, $name])
+      <button type="button" data-src="/videos/{{ $file }}" aria-label="Video {{ $i + 1 }}: {{ $name }}" aria-current="{{ $i === 0 ? 'true' : 'false' }}"></button>
+    @endforeach
   </div>
   <span class="scroll" aria-hidden="true"></span>
 </section>
@@ -94,16 +93,27 @@
   (() => {
     const hero = document.querySelector('.hero');
     const video = document.getElementById('hero-video');
-    const label = document.getElementById('now-playing');
-    document.querySelectorAll('.hero .clips button').forEach(btn => btn.addEventListener('click', () => {
-      document.querySelector('.hero .clips [aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
-      btn.setAttribute('aria-pressed', 'true');
-      label.textContent = 'now playing: ' + btn.textContent;
-      hero.style.backgroundImage = `url('${btn.dataset.src}.jpg')`;
-      video.poster = btn.dataset.src + '.jpg';
-      video.src = btn.dataset.src + '.mp4';
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) video.play().catch(() => {});
-    }));
+    const dots = [...document.querySelectorAll('.hero .dots button')];
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const EVERY = 6000; // ms per clip
+    let current = 0, timer;
+    const show = (i) => {
+      current = (i + dots.length) % dots.length;
+      dots.forEach((d, j) => d.setAttribute('aria-current', j === current ? 'true' : 'false'));
+      const src = dots[current].dataset.src;
+      hero.classList.add('switching');
+      setTimeout(() => {
+        hero.style.backgroundImage = `url('${src}.jpg')`;
+        video.poster = src + '.jpg';
+        video.src = src + '.mp4';
+        if (!still) video.play().catch(() => {});
+        video.addEventListener('loadeddata', () => hero.classList.remove('switching'), { once: true });
+        setTimeout(() => hero.classList.remove('switching'), 1200); // never stay dark if the clip is slow
+      }, 350);
+    };
+    const schedule = () => { clearInterval(timer); if (!still) timer = setInterval(() => { if (!document.hidden) show(current + 1); }, EVERY); };
+    dots.forEach((d, i) => d.addEventListener('click', () => { show(i); schedule(); }));
+    schedule();
     @if ($errors->any()) document.getElementById('plan').scrollIntoView(); @endif
   })();
 </script>
