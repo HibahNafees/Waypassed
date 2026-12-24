@@ -55,6 +55,17 @@ class Sources
 
     /** Places near a point, from OpenStreetMap. $kind is an amenity/tourism value. */
     /** Kinds that are things to do: fetched 15 at a time, and unnamed ones dropped (T-195). */
+    /** T-238: a city or town to spend time in: its best geocode match. Things to do around it are fetched by the planner. */
+    public function city(string $query): array
+    {
+        $g = $this->geocode($query);
+        if ($g['data'] === []) {
+            throw new RuntimeException("No place found for '$query'.");
+        }
+
+        return ['url' => $g['url'], 'data' => [$g['data'][0]]];
+    }
+
     public const ACTIVITY_KINDS = ['viewpoint', 'attraction', 'museum', 'trailhead', 'geyser', 'waterfall', 'hot_spring', 'peak', 'beach'];
 
     public function nearby(float $lat, float $lon, string $kind, float $radiusKm = 15, int $limit = 0): array

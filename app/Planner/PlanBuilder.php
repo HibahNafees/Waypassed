@@ -40,6 +40,8 @@ class PlanBuilder
     - search_parks {"query"?, "state_code"?}: find US National Park Service sites and their park codes.
     - park_details {"park_code"}: official hikes and things to do, fees, hours, campgrounds and CURRENT alerts.
       It also returns nearby restaurants, gas and lodging, and the weather for the trip dates, so don't ask for those separately for the same park.
+    - city_details {"query"}: a city or town to spend time in (anywhere): its location plus nearby sights, museums, viewpoints,
+      restaurants, cafes and hotels, and the weather for the trip dates. Call it for every city where the traveler spends a day or a night.
     - nearby_places {"lat","lon","kind","radius_km"?}: kind is one of: restaurant, fast_food, cafe, fuel, ev_charging, hotel, motel, campground, viewpoint, attraction, museum, supermarket, trailhead, geyser, waterfall, hot_spring, peak, beach.
       park_details already brings nearby viewpoints, attractions, trailheads, food, gas and lodging; ask nearby_places for anything else.
     - drive_time {"points": [{"lat","lon"}, ...]}: driving time between points, in order.
@@ -49,7 +51,7 @@ class PlanBuilder
     Reply with exactly ONE JSON object and nothing else.
     First reply: {"trip": {"days": <number of days>, "start_date": "YYYY-MM-DD" or null}, "calls": [{"tool": "...", "input": {...}}, ...]}
     Ask for everything you can in ONE reply (up to 12 calls). Usually one or two replies are enough.
-    When you have enough data to plan (start point located, parks or sights detailed, food/gas/lodging near where the traveler sleeps): {"ready": true}
+    When you have enough data to plan (start point located, parks or cities detailed, food/gas/lodging near where the traveler sleeps): {"ready": true}
     TXT;
 
     private const COMPOSE = <<<'TXT'
@@ -58,6 +60,9 @@ class PlanBuilder
     - Every stop names a `ref` copied exactly from the DATA: a geocode ref (like "S1#0"), a park code (like "zion"), a things_to_do ref (a long id), a campground ref (like "camp:zion:0"), or a place ref from nearby places (like "N12345" or "W678").
       Never invent a place. Coordinates, links, drive times and weather are filled in by code from your refs: don't write them.
     - Follow the traveler's wishes: time per stop, hike difficulty, driving limits, food style, budget.
+    - Keep the same lodging for all nights in one place unless the traveler asks to move; a day that stays in town starts at last night's lodging.
+    - Car-free trips (no car, transit, on foot): keep each day's stops close together, a walk or one transit ride apart; code
+      estimates walking and transit times between stops and labels them as estimates. City stops come from city_details places.
     - Road trips: split long drives across days to stay under the driving limit, and before a long empty stretch (remote desert or
       mountain roads) add a fuel stop from nearby_places. Code warns the traveler about any stretch over 100 miles with no gas.
     - Never schedule a trail, road or area that an alert says is closed; put important alert cautions in tips, citing the park's source id.
@@ -87,7 +92,7 @@ class PlanBuilder
       "tips": [{"text": "...", "sources": ["S3"]}],
       "unverified": ["..."]
     }}
-    If you truly need more data first, reply {"calls": [...]} using the same tools as listed in the DATA (geocode, nearby_places, park_details, drive_time, weather), then write the plan.
+    If you truly need more data first, reply {"calls": [...]} using the same tools as listed in the DATA (geocode, city_details, nearby_places, park_details, drive_time, weather), then write the plan.
     TXT;
 
     /** @var list<array{role: string, content: string}> */
@@ -200,6 +205,8 @@ class PlanBuilder
             $results[] = Digest::of($r['id'], $name, $r['data'], $input, $this->tripYears());
             if ($name === 'park_details') {
                 array_push($results, ...$this->parkFollowUps($r['data'], $onProgress));
+            } elseif ($name === 'city_details' && isset($r['data'][0])) {
+                array_push($results, ...$this->cityFollowUps($r['data'][0], $onProgress));
             }
         }
 
@@ -216,6 +223,34 @@ class PlanBuilder
         $end = (new \DateTimeImmutable($start))->modify('+'.(max(1, $this->days ?? 3) - 1).' days');
 
         return array_values(array_unique([(int) substr($start, 0, 4), (int) $end->format('Y')]));
+    }
+
+    /** T-238: sights, food, lodging and weather around a city, fetched by code like parkFollowUps. */
+    private const CITY_PLACES = [['attraction', 6], ['museum', 8], ['viewpoint', 8], ['restaurant', 3], ['cafe', 3], ['hotel', 3]];
+
+    private function cityFollowUps(array $city, ?callable $onProgress): array
+    {
+        $out = [];
+        $name = trim(explode(',', (string) ($city['name'] ?? 'the city'))[0]);
+        $onProgress && $onProgress("Finding sights, food and places to stay in $name");
+        foreach (self::CITY_PLACES as [$kind, $km]) {
+            $in = ['lat' => round($city['lat'], 4), 'lon' => round($city['lon'], 4), 'kind' => $kind, 'radius_km' => $km];
+            $r = $this->tools->call('nearby_places', $in);
+            if ($r['error'] === null && $r['data'] !== []) {
+                $out[] = Digest::of($r['id'], 'nearby_places', $r['data'], $in) + ['near' => $name];
+            }
+        }
+        $start = $this->startDate ?? $this->weatherStart;
+        if ($start !== null) {
+            $end = (new \DateTimeImmutable($start))->modify('+'.(min($this->days ?? 3, 16) - 1).' days')->format('Y-m-d');
+            $in = ['lat' => round($city['lat'], 3), 'lon' => round($city['lon'], 3), 'start_date' => $start, 'end_date' => $end];
+            $r = $this->tools->call('weather', $in);
+            if ($r['error'] === null) {
+                $out[] = Digest::of($r['id'], 'weather', $r['data'], $in) + ['near' => $name];
+            }
+        }
+
+        return $out;
     }
 
     /** Food, fuel, lodging and weather around a park: fetched by code, so the model needn't spend a round on them. */
@@ -290,6 +325,7 @@ class PlanBuilder
             }
 
             $onProgress && $onProgress('Adding drive times, weather and sources');
+            $msg['plan']['travel_mode'] = RoadTrip::carFree($this->request) ? 'car-free' : 'car';
             [$plan, $problems] = (new PlanEnricher($this->tools))->enrich($msg['plan'], $this->startDate);
             $problems = array_values(array_unique(array_merge($problems, PlanSchema::validate($plan, $this->tools->evidence))));
             if ($problems === []) {
@@ -349,6 +385,7 @@ class PlanBuilder
             'geocode' => 'Finding '.($in['query'] ?? 'a place'),
             'search_parks' => 'Searching parks '.trim(($in['query'] ?? '').' '.($in['state_code'] ?? '')),
             'park_details' => 'Reading park data and alerts for '.($in['park_code'] ?? ''),
+            'city_details' => 'Finding '.($in['query'] ?? 'the city'),
             'drive_time' => 'Calculating drive times',
             'weather' => 'Checking weather',
             'nearby_places' => 'Finding '.str_replace('_', ' ', $in['kind'] ?? 'places').' nearby',

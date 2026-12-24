@@ -14,7 +14,7 @@ class Digest
     public static function of(string $id, string $tool, mixed $data, array $input = [], ?array $tripYears = null): array
     {
         $body = match ($tool) {
-            'geocode' => array_map(fn ($r, $i) => [
+            'geocode', 'city_details' => array_map(fn ($r, $i) => [
                 'ref' => "$id#$i", 'name' => self::clip($r['name'] ?? '', 90), 'lat' => round($r['lat'], 4), 'lon' => round($r['lon'], 4),
             ], array_slice($data, 0, 3), array_keys(array_slice($data, 0, 3))),
             'search_parks' => array_map(fn ($p) => [

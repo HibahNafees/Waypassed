@@ -42,6 +42,46 @@ class RoadTrip
         ];
     }
 
+    /** T-238: the traveler won't drive ("no car", "public transport", "on foot"...). */
+    public static function carFree(string $request): bool
+    {
+        return (bool) preg_match('/\b(no car|without (?:a )?car|car[- ]?free|car[- ]?less|public (?:transport|transit|transportation)|by (?:subway|metro|train|tram|bus)|on foot|walk(?:ing)? only|(?:we|i)(?:\'ll| will) walk|(?:don\'t|do not|won\'t|will not|not) (?:be )?driv(?:e|ing)|no driving|no rental car)\b/i', $request);
+    }
+
+    /**
+     * Car-free legs between consecutive stops, estimated from straight-line distance: a walk up to 2 km
+     * (1.3x detour at 4.5 km/h), otherwise transit (1.35x at 18 km/h plus 10 minutes of waiting).
+     * Labeled as estimates wherever they are shown.
+     *
+     * @return list<array{mode: string, km: float, miles: float, minutes: int}>
+     */
+    public static function cityLegs(array $stops): array
+    {
+        $legs = [];
+        for ($i = 1; $i < count($stops); $i++) {
+            $a = $stops[$i - 1];
+            $b = $stops[$i];
+            $km = (isset($a['lat'], $b['lat'])) ? Sources::km((float) $a['lat'], (float) $a['lon'], (float) $b['lat'], (float) $b['lon']) : 0.0;
+            $walk = $km <= 2.0;
+            $minutes = $walk ? (int) ceil($km * 1.3 / 4.5 * 60) : (int) ceil($km * 1.35 / 18 * 60) + 10;
+            $legs[] = ['mode' => $walk ? 'walk' : 'transit', 'km' => round($km, 2), 'miles' => round($km / 1.609344, 1), 'minutes' => $minutes];
+        }
+
+        return $legs;
+    }
+
+    /** Totals of car-free legs, for the page and the checker. */
+    public static function cityTotals(array $legs): array
+    {
+        $walk = array_filter($legs, fn ($l) => $l['mode'] === 'walk');
+        $ride = array_filter($legs, fn ($l) => $l['mode'] === 'transit');
+
+        return [
+            'walk_minutes' => array_sum(array_column($walk, 'minutes')), 'walk_km' => round(array_sum(array_column($walk, 'km')), 1),
+            'transit_minutes' => array_sum(array_column($ride, 'minutes')), 'transit_rides' => count($ride),
+        ];
+    }
+
     /**
      * Every `$stepKm` along a route line ([lon, lat] pairs), with the distance from the start, for a corridor query.
      *

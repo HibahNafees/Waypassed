@@ -44,8 +44,12 @@ class PlanEnricher
 
             $located = array_values(array_filter($day['stops'], fn ($s) => isset($s['lat'], $s['lon'])));
             $legs = null;
-            unset($day['drive']);
-            if (count($located) === count($day['stops']) && count($located) >= 2) {
+            unset($day['drive'], $day['transit']);
+            if (($plan['travel_mode'] ?? 'car') === 'car-free' && count($located) === count($day['stops']) && count($located) >= 2) {
+                // T-238: no car: walking and transit estimates instead of driving.
+                $legs = RoadTrip::cityLegs($day['stops']);
+                $day['transit'] = RoadTrip::cityTotals($legs) + ['estimate' => true];
+            } elseif (count($located) === count($day['stops']) && count($located) >= 2) {
                 $r = $this->tools->call('drive_time', ['points' => array_map(fn ($s) => ['lat' => $s['lat'], 'lon' => $s['lon']], array_slice($located, 0, 25))]);
                 if ($r['error'] === null) {
                     $legs = $r['data']['legs'];
@@ -73,6 +77,11 @@ class PlanEnricher
             }
 
             $this->schedule($day['stops'], $legs);
+
+            // T-238: "skip if short" sometimes lists refs (N13656590196): show the place's name instead.
+            if (is_array($day['skip_if_short'] ?? null)) {
+                $day['skip_if_short'] = array_values(array_filter(array_map(fn ($x) => is_string($x) ? $this->nameOf($x, $day['stops']) : null, $day['skip_if_short'])));
+            }
         }
         unset($day);
         $plan['days'] = $days;
@@ -117,6 +126,35 @@ class PlanEnricher
         }
     }
 
+    /** A display name for a ref (or the text itself when it is not a ref). */
+    private function nameOf(string $text, array $stops): string
+    {
+        $t = trim($text);
+        foreach ($stops as $s) {
+            if (($s['ref'] ?? null) === $t || ($s['osm_ref'] ?? null) === $t || ($s['nps_id'] ?? null) === $t) {
+                return (string) $s['name'];
+            }
+        }
+        foreach ($this->tools->evidence as $e) {
+            if ($e['tool'] === 'nearby_places') {
+                foreach ($e['data'] as $p) {
+                    if (($p['osm_ref'] ?? null) === $t) {
+                        return (string) ($p['name'] ?? $t);
+                    }
+                }
+            } elseif ($e['tool'] === 'park_details') {
+                foreach ($e['data']['things_to_do'] ?? [] as $x) {
+                    if ($x['id'] === $t) {
+                        return (string) $x['title'];
+                    }
+                }
+            }
+        }
+
+        // An unresolved bare ref is meaningless to the traveler: drop it.
+        return preg_match('/^([NWR]\d+|[0-9A-F]{8}-[0-9A-F-]{27})$/i', $t) ? '' : $t;
+    }
+
     /** @return array<string, mixed>|null fields to merge into the stop */
     private function find(string $ref): ?array
     {
@@ -124,10 +162,16 @@ class PlanEnricher
             $data = $e['data'];
             switch ($e['tool']) {
                 case 'geocode':
+                case 'city_details':
                     if ($ref === $id || preg_match('/^'.preg_quote($id, '/').'#(\d+)$/', $ref, $m)) {
                         $r = $data[(int) ($m[1] ?? 0)] ?? null;
 
-                        return $r ? ['lat' => $r['lat'], 'lon' => $r['lon'], 'sources' => [$id]] : null;
+                        // T-238: a geocoded place is a real OSM object too: keep its ref, so a hotel or restaurant
+                        // found by name is accepted and gets the same existence and opening-hours checks.
+                        // Not for cities and regions (boundary/..., place/...): they have no opening hours to check.
+                        $area = preg_match('#^(boundary|place)/#', (string) ($r['kind'] ?? ''));
+
+                        return $r ? array_filter(['lat' => $r['lat'], 'lon' => $r['lon'], 'osm_ref' => $area ? null : ($r['osm_ref'] ?? null), 'sources' => [$id]]) : null;
                     }
                     break;
                 case 'nearby_places':

@@ -50,6 +50,11 @@ class ToolBox
                 'inputSchema' => ['type' => 'object', 'properties' => ['park_code' => ['type' => 'string', 'description' => 'e.g. "zion"']], 'required' => ['park_code']],
             ],
             [
+                'name' => 'city_details',
+                'description' => 'A city or town the traveler spends time in: its location plus nearby sights, museums, viewpoints, restaurants, cafes and hotels from OpenStreetMap, and the weather for the trip dates.',
+                'inputSchema' => ['type' => 'object', 'properties' => ['query' => ['type' => 'string', 'description' => 'e.g. "Chicago, Illinois"']], 'required' => ['query']],
+            ],
+            [
                 'name' => 'drive_time',
                 'description' => 'Driving distance and time between consecutive points (2-25 points, in order). Use it for every driving leg in the plan; never estimate drive times yourself.',
                 'inputSchema' => ['type' => 'object', 'properties' => ['points' => ['type' => 'array', 'items' => $point, 'minItems' => 2, 'maxItems' => 25]], 'required' => ['points']],
@@ -118,6 +123,7 @@ class ToolBox
                 'geocode' => $this->sources->geocode((string) $input['query']),
                 'search_parks' => $this->sources->searchParks(isset($input['query']) ? (string) $input['query'] : null, isset($input['state_code']) ? strtoupper((string) $input['state_code']) : null),
                 'park_details' => $this->sources->parkDetails((string) $input['park_code']),
+                'city_details' => $this->sources->city((string) $input['query']),
                 'drive_time' => $this->sources->drive($input['points']),
                 'weather' => $this->sources->weather((float) $input['lat'], (float) $input['lon'], (string) $input['start_date'], (string) $input['end_date']),
                 'nearby_places' => $this->sources->nearby((float) $input['lat'], (float) $input['lon'], (string) $input['kind'], min((float) ($input['radius_km'] ?? 15), 60)),

@@ -24,6 +24,9 @@ class FactChecker
     /** Daily driving limits the traveler wrote (T-234). */
     private array $limits = ['minutes' => null, 'miles' => null];
 
+    /** T-238: the plan is car-free: walking/transit estimates, no driving checks. */
+    private bool $carFree = false;
+
     public function __construct(private Sources $sources) {}
 
     private const ACTIVITY = ['park', 'hike', 'viewpoint', 'sight'];
@@ -37,6 +40,7 @@ class FactChecker
         $weather = [];
         $fuel = [];
         $this->limits = $request !== null ? RoadTrip::limits($request) : ['minutes' => null, 'miles' => null];
+        $this->carFree = ($plan['travel_mode'] ?? 'car') === 'car-free';
 
         $this->checkPlaces($plan);
         if ($request !== null) {
@@ -51,7 +55,14 @@ class FactChecker
             $date = $day['date'] ?? null;
 
             $legs = null;
-            if (count($stops) >= 2) {
+            if ($this->carFree && count($stops) >= 2) {
+                $legs = RoadTrip::cityLegs($stops);
+                $routes[$di] = array_map(fn ($s) => [(float) $s['lon'], (float) $s['lat']], $stops);
+                $t = RoadTrip::cityTotals($legs);
+                $this->add("d$di.transit", "$label getting around", 'unverified', sprintf(
+                    'Estimates, not timetables: about %s walking%s. Walks are up to 2 km at an easy pace; transit assumes a ride plus 10 minutes of waiting. Check the local transit app on the day.',
+                    self::hm($t['walk_minutes']), $t['transit_rides'] ? sprintf(' and %d transit ride%s (about %s)', $t['transit_rides'], $t['transit_rides'] > 1 ? 's' : '', self::hm($t['transit_minutes'])) : ''));
+            } elseif (count($stops) >= 2) {
                 try {
                     $route = $this->sources->fresh()->drive(array_slice($stops, 0, 25), geometry: true);
                     $routes[$di] = $route['data']['line'];
@@ -319,8 +330,8 @@ class FactChecker
                 $problems[] = sprintf('%s at %s is too late in the day', $s['name'], $s['arrive']);
             }
         }
-        $driving = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
-        $miles = array_sum(array_map(fn ($l) => (float) $l['miles'], $legs ?? []));
+        $driving = $this->carFree ? 0 : array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
+        $miles = $this->carFree ? 0 : array_sum(array_map(fn ($l) => (float) $l['miles'], $legs ?? []));
         $maxDrive = (int) config('planner.max_drive_minutes_per_day', 480);
         $asked = $this->limits['minutes'] !== null && $this->limits['minutes'] < $maxDrive;
         $maxDrive = $asked ? $this->limits['minutes'] : $maxDrive;

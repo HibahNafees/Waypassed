@@ -84,7 +84,10 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
       "fill up at X"; with 2+ parks the order is compared with the shortest (OSRM table) and a clearly longer one is sent back.
 - Camping: Recreation.gov RIDB (free key) for campsites and booking windows
 - Bike mode: OpenRouteService (free key) bike profile + elevation, GPX per day
-- City / country trips outside parks: OSM sights, transit notes, labeled unverified where no source
+- [x] City trips (T-238): `city_details` gathers a city's sights, museums, viewpoints, food, cafes, hotels and weather (OSM);
+      geocoded hotels/restaurants keep their OSM ref and get the same checks; "no car"/transit/on-foot requests are car-free:
+      walk (<=2 km) and transit estimates between stops, labeled as estimates, no drive limit or gas checks. Live-tested on
+      "3 days in Chicago... no car" (local, free AI): 0 failed checks. Not yet: real transit timetables (no free US-wide source).
 
 **Phase 4 — only when someone would pay** (then AI budget $10-20/month, owner decision)
 - Accounts + saved trips, traveler profiles (passport country + expiry only) and visa checks (Travel Buddy free tier)

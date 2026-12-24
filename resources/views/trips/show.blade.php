@@ -63,6 +63,7 @@
     <h2>Day {{ $day['day'] ?? $di + 1 }}@if (! empty($day['date'])) · {{ \Carbon\Carbon::parse($day['date'])->format('D, M j') }}@endif — {{ $day['title'] }}</h2>
     <div class="card" data-reveal>
       <div class="facts">
+        @if (! empty($day['transit']))<span>🚶 {{ $hm((int) $day['transit']['walk_minutes']) }} walking @if ($day['transit']['transit_rides']) · 🚇 {{ $day['transit']['transit_rides'] }} transit {{ $day['transit']['transit_rides'] > 1 ? 'rides' : 'ride' }} ({{ $hm((int) $day['transit']['transit_minutes']) }})@endif {!! $badge($checks["d$di.transit"] ?? null) !!}</span>@endif
         @if (! empty($day['drive']))<span>🚗 {{ $day['drive']['miles'] }} mi · {{ $hm((int) $day['drive']['minutes']) }} driving {!! $badge($checks["d$di.drive"] ?? null) !!}</span>@endif
         @if ($wx)
           <span>☀️ {{ $wx['conditions'] ?? '' }} {{ isset($wx['high_f']) ? round($wx['high_f']).'° / '.round($wx['low_f']).'°F' : '' }}
