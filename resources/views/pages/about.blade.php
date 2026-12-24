@@ -10,7 +10,7 @@
     <li><strong>Driving distances and times:</strong> OSRM on OpenStreetMap roads</li>
     <li><strong>Weather, sunrise and sunset:</strong> Open-Meteo</li>
   </ul>
-  <p>After the plan is written, a separate checker (plain code, no AI) re-fetches every item: closures, opening hours at your arrival time, drive times, daylight, links. Each item shows <span class="badge pass">Checked</span>, <span class="badge unverified">Unverified</span> or <span class="badge fail">Failed check</span> with the reason.</p>
+  <p>After the plan is written, a separate checker (plain code, no AI) re-fetches every item: closures, opening hours at your arrival time, drive times, daylight, links. Road trips also get your own daily driving limit, the order the parks are visited in, and a warning wherever the route has a long stretch with no gas station. Each item shows <span class="badge pass">Checked</span>, <span class="badge unverified">Unverified</span> or <span class="badge fail">Failed check</span> with the reason.</p>
 </div>
 <h2 id="safety">Safety</h2>
 <div class="card"><p>Trail, road and weather conditions change quickly. Read the current park alerts and confirm with the park before you hike or drive remote roads. Drive times are estimates without traffic or stops. Prices marked "Estimate" are rough guesses, not quotes.</p></div>

@@ -1,0 +1,166 @@
+<?php
+
+namespace App\Planner;
+
+/**
+ * Road-trip rules (T-234), as pure functions so they are easy to test:
+ * - the traveler's own daily driving limit, read from the request ("max 4 hours of driving a day");
+ * - long stretches of a day's route with no gas station near the road;
+ * - the shortest order to visit several parks between a fixed start and end.
+ */
+class RoadTrip
+{
+    /**
+     * Daily driving limits written in the request, or nulls.
+     *
+     * @return array{minutes: ?int, miles: ?int}
+     */
+    public static function limits(string $request): array
+    {
+        $t = strtolower(str_replace(['½', '-'], ['.5', ' '], $request));
+        $perDay = '(?:a|per|each|every|\/)\s*day|daily|a\s+day|\/\s*day';
+        $num = '(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)';
+        $words = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6, 'seven' => 7, 'eight' => 8, 'nine' => 9, 'ten' => 10];
+        $n = fn ($v) => is_numeric($v) ? (float) $v : (float) $words[$v];
+
+        $minutes = $miles = null;
+        // "max 4 hours of driving a day", "no more than 5 hrs driving per day", "4h/day of driving", "drive under 3 hours a day"
+        $cap = '(?:max(?:imum)?|at\s+most|no\s+more\s+than|not\s+more\s+than|under|less\s+than|up\s+to|limit(?:ed)?\s+(?:to|of)?|only)';
+        if (preg_match('/'.$cap.'\s*'.$num.'\s*(?:h|hr|hrs|hours?)\b(?:\s+(?:of\s+)?(?:driving|drive|in\s+the\s+car|behind\s+the\s+wheel))?\s*(?:'.$perDay.')/', $t, $m)
+            || preg_match('/(?:driv\w*|drive)\s+'.$cap.'\s*'.$num.'\s*(?:h|hr|hrs|hours?)\b\s*(?:'.$perDay.')/', $t, $m)
+            || preg_match('/'.$num.'\s*(?:h|hr|hrs|hours?)\s+(?:of\s+)?(?:driving|drive)\s+(?:max|at\s+most)\s*(?:'.$perDay.')?/', $t, $m)) {
+            $minutes = (int) round($n($m[1]) * 60);
+        }
+        if (preg_match('/'.$cap.'\s*'.$num.'\s*(?:mi|miles?)\b(?:\s+(?:of\s+)?(?:driving|drive))?\s*(?:'.$perDay.')/', $t, $m)
+            || preg_match('/(?:driv\w*|drive)\s+'.$cap.'\s*'.$num.'\s*(?:mi|miles?)\b\s*(?:'.$perDay.')/', $t, $m)) {
+            $miles = (int) round($n($m[1]));
+        }
+
+        return [
+            'minutes' => $minutes !== null && $minutes >= 30 && $minutes <= 16 * 60 ? $minutes : null,
+            'miles' => $miles !== null && $miles >= 20 && $miles <= 1200 ? $miles : null,
+        ];
+    }
+
+    /**
+     * Every `$stepKm` along a route line ([lon, lat] pairs), with the distance from the start, for a corridor query.
+     *
+     * @return list<array{0: float, 1: float, 2: float}> [lon, lat, km from start]
+     */
+    public static function sample(array $line, float $stepKm = 3.0): array
+    {
+        if ($line === []) {
+            return [];
+        }
+        $out = [[(float) $line[0][0], (float) $line[0][1], 0.0]];
+        $along = 0.0;
+        $sinceLast = 0.0;
+        for ($i = 1, $n = count($line); $i < $n; $i++) {
+            $d = Sources::km($line[$i - 1][1], $line[$i - 1][0], $line[$i][1], $line[$i][0]);
+            $along += $d;
+            $sinceLast += $d;
+            if ($sinceLast >= $stepKm || $i === $n - 1) {
+                $out[] = [(float) $line[$i][0], (float) $line[$i][1], $along];
+                $sinceLast = 0.0;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stretches of the route longer than $maxMiles with no gas station within $nearKm of the road.
+     * Stations: [['name' =>, 'lat' =>, 'lon' =>, 'osm_ref' =>], ...].
+     *
+     * @return array{total_miles: float, stations: int, max_gap_miles: float, gaps: list<array{from_mile: float, to_mile: float, miles: float, last_fuel: ?array}>}
+     */
+    public static function fuelGaps(array $line, array $stations, float $maxMiles, float $nearKm = 2.5): array
+    {
+        $pts = self::sample($line, 1.0);
+        $totalKm = $pts === [] ? 0.0 : end($pts)[2];
+        // Place each station at the route point it is closest to; ignore ones too far from the road.
+        $placed = [];
+        foreach ($stations as $s) {
+            $best = null;
+            foreach ($pts as $p) {
+                $d = Sources::km($s['lat'], $s['lon'], $p[1], $p[0]);
+                if ($best === null || $d < $best[0]) {
+                    $best = [$d, $p[2]];
+                }
+            }
+            if ($best !== null && $best[0] <= $nearKm) {
+                $placed[] = ['km' => $best[1], 'station' => $s];
+            }
+        }
+        usort($placed, fn ($a, $b) => $a['km'] <=> $b['km']);
+
+        $mi = fn ($km) => round($km / 1.609344, 1);
+        $gaps = [];
+        $maxGap = 0.0;
+        $prevKm = 0.0;
+        $prev = null;
+        foreach ([...$placed, ['km' => $totalKm, 'station' => null]] as $p) {
+            $gap = $mi($p['km'] - $prevKm);
+            $maxGap = max($maxGap, $gap);
+            if ($gap > $maxMiles) {
+                $gaps[] = ['from_mile' => $mi($prevKm), 'to_mile' => $mi($p['km']), 'miles' => $gap, 'last_fuel' => $prev];
+            }
+            $prevKm = $p['km'];
+            $prev = $p['station'] ?? $prev;
+        }
+
+        return ['total_miles' => $mi($totalKm), 'stations' => count($placed), 'max_gap_miles' => $maxGap, 'gaps' => $gaps];
+    }
+
+    /**
+     * Shortest order through the middle points, with the first and last fixed (both may be the same point).
+     * $cost[i][j] is the driving cost from point i to j; points 1..n-2 are the parks.
+     *
+     * @return array{order: list<int>, cost: float}
+     */
+    public static function bestOrder(array $cost): array
+    {
+        $n = count($cost);
+        $middle = range(1, max(0, $n - 2));
+        if ($n < 3) {
+            return ['order' => range(0, $n - 1), 'cost' => self::pathCost($cost, range(0, $n - 1))];
+        }
+        $best = null;
+        foreach (self::permutations($middle) as $perm) {
+            $order = [0, ...$perm, $n - 1];
+            $c = self::pathCost($cost, $order);
+            if ($best === null || $c < $best['cost']) {
+                $best = ['order' => $order, 'cost' => $c];
+            }
+        }
+
+        return $best;
+    }
+
+    public static function pathCost(array $cost, array $order): float
+    {
+        $sum = 0.0;
+        for ($i = 1; $i < count($order); $i++) {
+            $sum += (float) ($cost[$order[$i - 1]][$order[$i]] ?? INF);
+        }
+
+        return $sum;
+    }
+
+    /** @return \Generator<list<int>> */
+    private static function permutations(array $items): \Generator
+    {
+        if (count($items) <= 1) {
+            yield $items;
+
+            return;
+        }
+        foreach ($items as $i => $item) {
+            $rest = $items;
+            unset($rest[$i]);
+            foreach (self::permutations(array_values($rest)) as $p) {
+                yield [$item, ...$p];
+            }
+        }
+    }
+}

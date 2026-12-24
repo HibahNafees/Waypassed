@@ -59,6 +59,13 @@ return [
     'max_fix_rounds' => (int) env('PLANNER_MAX_FIX_ROUNDS', 2),
     // A day with more driving than this fails the timing check (T-194).
     'max_drive_minutes_per_day' => (int) env('PLANNER_MAX_DRIVE_MINUTES_PER_DAY', 480),
+    // Road trips (T-234): warn when a day's route has a stretch this long with no gas station near the road,
+    // and only look for one on days with at least this much driving.
+    'fuel_gap_miles' => (float) env('PLANNER_FUEL_GAP_MILES', 100),
+    'fuel_check_min_miles' => (float) env('PLANNER_FUEL_CHECK_MIN_MILES', 60),
+    // Park order fails when it costs this much more driving than the shortest order (both must hold).
+    'park_order_slack_pct' => (float) env('PLANNER_PARK_ORDER_SLACK_PCT', 8),
+    'park_order_slack_minutes' => (int) env('PLANNER_PARK_ORDER_SLACK_MINUTES', 45),
 
     'fire' => [
         'base_url' => env('FIRE_BASE_URL', 'https://fire.prosaga.net'),

@@ -51,7 +51,7 @@ class BuildTripPlan implements ShouldQueue
             $trip->forceFill([
                 'plan' => $plan,
                 'evidence' => $tools->evidence,
-                'checks' => ['items' => $result['items'], 'weather' => $result['weather']],
+                'checks' => ['items' => $result['items'], 'weather' => $result['weather'], 'fuel' => $result['fuel'] ?? []],
                 'routes' => $result['routes'],
                 'checked_at' => now(),
                 'usage' => $builder->usage(),

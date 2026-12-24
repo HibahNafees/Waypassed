@@ -70,15 +70,18 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [x] How it works / safety / affiliate disclosure page, privacy page, site footer
 - [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
 - [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
-- [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; "Waypassed" is the working name)
+- [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; Waypassed is the product name, 2026-12-23)
 - [x] Deployed on devbox: https://waypassed.66-135-1-187.sslip.io (T-191, T-198). Live end-to-end test passed
-      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, master deploys; composer runs as the
+      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, then the travel-site agent deploys (owner asked, 2026-12-23) and tells master; composer runs as the
       owner with --no-scripts (vendor/ is owner-owned), then package:discover + caches as www-data;
-      `sudo systemctl restart waypassed-queue` after each deploy. Live at 385013f since 2026-12-08 (T-199).
-- [ ] Product name + domain (domain optional, ~$12/yr; free sslip.io host until then)
+      `sudo systemctl restart waypassed-queue` after each deploy. Script/icon URLs carry a content hash (T-230), so browsers never mix old JS with a new page.
+- [x] Product name: Waypassed. [ ] Domain (optional, ~$12/yr; free sslip.io host until then)
 
 **Phase 3 — more trip types** (free data only)
-- Road-trip mode: enforce daily driving limit, fuel gaps on remote stretches, multi-park route order
+- [x] Road-trip mode (T-234): the traveler's own daily limit ("max 4 hours of driving a day", "250 miles a day") is read
+      from the request, told to the model and enforced per day; each day over 60 mi gets the gas stations along its route
+      (OSM via Overpass, box queries, 3 public servers with retries) and any stretch over 100 mi with no gas is shown as
+      "fill up at X"; with 2+ parks the order is compared with the shortest (OSRM table) and a clearly longer one is sent back.
 - Camping: Recreation.gov RIDB (free key) for campsites and booking windows
 - Bike mode: OpenRouteService (free key) bike profile + elevation, GPX per day
 - City / country trips outside parks: OSM sights, transit notes, labeled unverified where no source

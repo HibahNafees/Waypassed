@@ -21,6 +21,9 @@ class Sources
     private const OSRM = 'https://router.project-osrm.org';
     private const NOMINATIM = 'https://nominatim.openstreetmap.org';
 
+    // Public Overpass servers, tried in order: the main one is often "at capacity" (502/504) for a few seconds.
+    private const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
     /** Nominatim usage policy: at most 1 request per second. */
     private static float $lastNominatim = 0.0;
 
@@ -234,6 +237,93 @@ class Sources
         }
 
         return ['url' => $url, 'data' => $data];
+    }
+
+    /**
+     * Gas stations near a route line ([lon, lat] pairs), from OpenStreetMap via Overpass (T-234).
+     */
+    public function fuelAlong(array $line, int $radiusM = 2500): array
+    {
+        $pts = RoadTrip::sample($line, 3.0);
+        if (count($pts) < 2) {
+            return ['url' => null, 'data' => []];
+        }
+        // A chain of small boxes along the route (about 40 km of road each, padded by the radius). Box queries come
+        // straight from the server's index; a corridor ("around" a line) query is far slower and often times out.
+        // Stations in a box but too far from the road are dropped later (RoadTrip::fuelGaps).
+        $pad = $radiusM / 111000;
+        $boxes = [];
+        foreach (array_chunk($pts, 14) as $chunk) {
+            $lats = array_column($chunk, 1);
+            $lons = array_column($chunk, 0);
+            $padLon = $pad / max(cos(deg2rad($lats[0])), 0.2);
+            $boxes[] = sprintf('nwr["amenity"="fuel"](%.4f,%.4f,%.4f,%.4f);', min($lats) - $pad, min($lons) - $padLon, max($lats) + $pad, max($lons) + $padLon);
+        }
+        $query = '[out:json][timeout:25];('.implode('', $boxes).');out center tags;';
+        $json = $this->remember('fuel:'.md5($query), 86400 * 7, function () use ($query) {
+            // Busy servers usually free up within seconds: two more passes, 3 s then 6 s apart.
+            foreach ([0, 3, 6] as $pause) {
+                sleep($pause);
+                foreach (self::OVERPASS as $server) {
+                    try {
+                        $r = Http::withUserAgent(config('planner.user_agent'))->acceptJson()->timeout(20)->asForm()->post($server, ['data' => $query]);
+                        if ($r->successful() && is_array($r->json('elements'))) {
+                            return $r->json();
+                        }
+                    } catch (\Illuminate\Http\Client\ConnectionException) {
+                        // timed out or unreachable: try the next server
+                    }
+                }
+            }
+            throw new RuntimeException('the free gas-station map service (Overpass) is busy right now');
+        });
+        $data = [];
+        foreach ($json['elements'] ?? [] as $e) {
+            $c = isset($e['center']) ? $e['center'] : $e;
+            if (! isset($c['lat'], $c['lon'])) {
+                continue;
+            }
+            $t = $e['tags'] ?? [];
+            $data[] = [
+                'osm_ref' => strtoupper($e['type'][0]).$e['id'],
+                'name' => $t['name'] ?? $t['brand'] ?? 'Gas station',
+                'lat' => (float) $c['lat'], 'lon' => (float) $c['lon'],
+                'place' => $t['addr:city'] ?? null,
+            ];
+        }
+
+        return ['url' => 'https://www.openstreetmap.org/#map=8/'.round($pts[intdiv(count($pts), 2)][1], 3).'/'.round($pts[intdiv(count($pts), 2)][0], 3), 'data' => $data];
+    }
+
+    /** A park's full name ("Zion National Park"), from the same NPS record park_details uses; null if unknown. */
+    public function parkName(string $parkCode): ?string
+    {
+        $parkCode = strtolower($parkCode);
+        try {
+            return $this->remember("nps:park:$parkCode", 86400 * 7, fn () => $this->nps('/parks', ['parkCode' => $parkCode]))['data'][0]['fullName'] ?? null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Driving minutes between every pair of points (OSRM table). Each point: ['lat' => , 'lon' => ].
+     *
+     * @return array{url: string, data: list<list<?float>>}
+     */
+    public function driveMatrix(array $points): array
+    {
+        if (count($points) < 2 || count($points) > 12) {
+            throw new RuntimeException('driveMatrix needs between 2 and 12 points.');
+        }
+        $coords = implode(';', array_map(fn ($p) => round((float) $p['lon'], 5).','.round((float) $p['lat'], 5), $points));
+        $url = self::OSRM."/table/v1/driving/$coords?annotations=duration";
+        $json = $this->remember('osrm:'.md5($url), 86400 * 7, fn () => $this->http()->get($url)->throw()->json());
+        if (($json['code'] ?? '') !== 'Ok') {
+            throw new RuntimeException('No drive matrix: '.($json['message'] ?? $json['code'] ?? 'unknown'));
+        }
+
+        return ['url' => $url, 'data' => array_map(fn ($row) => array_map(fn ($s) => $s === null ? null : $s / 60, $row), $json['durations'])];
     }
 
     // ---------------------------------------------------------------- weather

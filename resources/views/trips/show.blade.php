@@ -4,6 +4,7 @@
 @php
   $checks = $trip->checks['items'] ?? [];
   $freshWx = $trip->checks['weather'] ?? [];
+  $fuel = $trip->checks['fuel'] ?? [];
   $counts = collect($checks)->countBy('status');
   $badgeText = ['pass' => 'Checked', 'fail' => 'Failed check', 'unverified' => 'Unverified'];
   $badge = function (?array $c) use ($badgeText) {
@@ -47,6 +48,10 @@
     <div class="muted small" style="margin-top:6px">Checked {{ $trip->checked_at->format('M j, Y g:i A') }} UTC against NPS, OpenStreetMap, OSRM and Open-Meteo. Hover or read the line under each item to see why. Unverified items: confirm before you go.</div>
   </div>
 
+  @isset($checks['trip.order'])
+    <p class="small">🧭 {{ $checks['trip.order']['reason'] }} {!! $badge($checks['trip.order']) !!}</p>
+  @endisset
+
   <div id="map"></div>
   <p class="no-print"><a class="btn alt" href="{{ route('trips.download', [$trip, 'gpx']) }}">Download GPX</a>
      <a class="btn alt" href="{{ route('trips.download', [$trip, 'kml']) }}">Download KML</a>
@@ -67,7 +72,11 @@
           <span>☀️ {{ $day['weather']['summary'] }} {!! $badge($checks["d$di.weather"] ?? null) !!}</span>
         @endif
         @isset($checks["d$di.timing"])<span>⏱ Timing {!! $badge($checks["d$di.timing"]) !!}</span>@endisset
+        @isset($checks["d$di.fuel"])<span>⛽ Gas {!! $badge($checks["d$di.fuel"]) !!}</span>@endisset
       </div>
+      @if (! empty($fuel[$di]['gaps']))
+        <p class="note small">⛽ {{ $checks["d$di.fuel"]['reason'] ?? '' }}</p>
+      @endif
       @if (($checks["d$di.drive"]['status'] ?? '') === 'fail' || ($checks["d$di.timing"]['status'] ?? '') === 'fail')
         <p class="error small">{{ $checks["d$di.drive"]['status'] === 'fail' ? $checks["d$di.drive"]['reason'] : '' }} {{ ($checks["d$di.timing"]['status'] ?? '') === 'fail' ? $checks["d$di.timing"]['reason'] : '' }}</p>
       @endif

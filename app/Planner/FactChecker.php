@@ -21,6 +21,9 @@ class FactChecker
     /** Keys ("d1.s2") of stops whose kind OSM contradicts: they don't count as things to do (T-195). */
     private array $wrongKind = [];
 
+    /** Daily driving limits the traveler wrote (T-234). */
+    private array $limits = ['minutes' => null, 'miles' => null];
+
     public function __construct(private Sources $sources) {}
 
     private const ACTIVITY = ['park', 'hike', 'viewpoint', 'sight'];
@@ -32,12 +35,15 @@ class FactChecker
         $this->wrongKind = [];
         $routes = [];
         $weather = [];
+        $fuel = [];
+        $this->limits = $request !== null ? RoadTrip::limits($request) : ['minutes' => null, 'miles' => null];
 
         $this->checkPlaces($plan);
         if ($request !== null) {
             $this->checkLength($plan, $request);
             $this->checkWishes($plan, $request);
         }
+        $this->checkParkOrder($plan);
 
         foreach ($plan['days'] as $di => $day) {
             $label = 'Day '.($day['day'] ?? $di + 1);
@@ -51,6 +57,9 @@ class FactChecker
                     $routes[$di] = $route['data']['line'];
                     $legs = $route['data']['legs'];
                     $this->checkDrive("d$di.drive", "$label driving", $day['drive'] ?? null, $route);
+                    if ($route['data']['total_miles'] >= (float) config('planner.fuel_check_min_miles', 60)) {
+                        $fuel[$di] = $this->checkFuel($di, $label, $route['data']['line']);
+                    }
                 } catch (Throwable $e) {
                     $this->add("d$di.drive", "$label driving", 'fail', 'Route could not be recalculated: '.$e->getMessage());
                 }
@@ -94,7 +103,7 @@ class FactChecker
             }
         }
 
-        return ['items' => $this->items, 'routes' => $routes, 'weather' => $weather];
+        return ['items' => $this->items, 'routes' => $routes, 'weather' => $weather, 'fuel' => array_filter($fuel)];
     }
 
     /** Human-readable failures to send back to the builder. */
@@ -302,9 +311,16 @@ class FactChecker
             }
         }
         $driving = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
+        $miles = array_sum(array_map(fn ($l) => (float) $l['miles'], $legs ?? []));
         $maxDrive = (int) config('planner.max_drive_minutes_per_day', 480);
+        $asked = $this->limits['minutes'] !== null && $this->limits['minutes'] < $maxDrive;
+        $maxDrive = $asked ? $this->limits['minutes'] : $maxDrive;
         if ($driving > $maxDrive) {
-            $problems[] = sprintf('%s of driving in one day (limit %s): drop a park or split the day', self::hm($driving), self::hm($maxDrive));
+            $problems[] = sprintf('%s of driving in one day (%s %s): drop a stop or split the day', self::hm($driving),
+                $asked ? 'you asked for at most' : 'limit', self::hm($maxDrive));
+        }
+        if ($this->limits['miles'] !== null && $miles > $this->limits['miles']) {
+            $problems[] = sprintf('%s mi of driving in one day (you asked for at most %s mi): drop a stop or split the day', round($miles), $this->limits['miles']);
         }
 
         if ($problems !== []) {
@@ -505,6 +521,92 @@ class FactChecker
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * T-234: a long stretch of road with no gas station near it. Not a plan error the model can fix, so the
+     * traveler sees it as "unverified" with where to fill up; nothing here fails the plan.
+     */
+    private function checkFuel(int $di, string $label, array $line): ?array
+    {
+        $max = (float) config('planner.fuel_gap_miles', 100);
+        try {
+            $r = $this->sources->fuelAlong($line);
+        } catch (Throwable $e) {
+            $this->add("d$di.fuel", "$label gas", 'unverified', 'Gas stations along the route could not be looked up: '.$e->getMessage());
+
+            return null;
+        }
+        $g = RoadTrip::fuelGaps($line, $r['data'], $max);
+        if ($g['gaps'] === []) {
+            $this->add("d$di.fuel", "$label gas", 'pass', sprintf('Gas within %s mi all day (%d stations near the route).', round($g['max_gap_miles']), $g['stations']), $r['url']);
+        } else {
+            $parts = array_map(function ($gap) {
+                $f = $gap['last_fuel'];
+                $at = $f === null ? null : ($f['name'] !== 'Gas station' ? $f['name'] : 'the last gas station').($f['place'] ? ', '.$f['place'] : '')
+                    .($f['name'] === 'Gas station' && ! $f['place'] ? ' before mile '.round($gap['from_mile']) : '');
+
+                return sprintf('no gas for %s mi (mile %s to %s)%s', round($gap['miles']), round($gap['from_mile']), round($gap['to_mile']),
+                    $at ? ": fill up at $at" : ': fill up before you set off');
+            }, $g['gaps']);
+            $this->add("d$di.fuel", "$label gas", 'unverified', ucfirst(implode('; ', $parts)).'. Station data is from OpenStreetMap; confirm hours.', $r['url']);
+        }
+
+        return ['max_gap_miles' => $g['max_gap_miles'], 'stations' => $g['stations'], 'gaps' => $g['gaps'], 'source_url' => $r['url']];
+    }
+
+    /**
+     * T-234: with two or more parks, compare the plan's park order with the shortest one between the same
+     * start and end. A clearly longer order fails, so the builder reorders the days.
+     */
+    private function checkParkOrder(array $plan): void
+    {
+        $first = $plan['days'][0]['stops'][0] ?? null;
+        $lastDay = end($plan['days']);
+        $last = $lastDay ? end($lastDay['stops']) : null;
+        $parks = [];
+        foreach ($plan['days'] as $day) {
+            foreach ($day['stops'] ?? [] as $s) {
+                $code = $s['park_code'] ?? null;
+                if (! $code || ! isset($s['lat'], $s['lon'])) {
+                    continue;
+                }
+                // A park is placed at its first stop, or at its "park" stop (the park itself) when it has one.
+                if (! isset($parks[$code])) {
+                    $parks[$code] = ['name' => $s['name'], 'lat' => $s['lat'], 'lon' => $s['lon'], 'is_park' => ($s['kind'] ?? '') === 'park'];
+                } elseif (($s['kind'] ?? '') === 'park' && ! $parks[$code]['is_park']) {
+                    $parks[$code] = ['name' => $s['name'], 'lat' => $s['lat'], 'lon' => $s['lon'], 'is_park' => true];
+                }
+            }
+        }
+        if (count($parks) < 2 || ! $first || ! $last || ! isset($first['lat'], $last['lat']) || count($parks) > 8) {
+            return;
+        }
+        foreach ($parks as $code => $p) {
+            $parks[$code]['name'] = $this->sources->parkName($code) ?? $p['name'];
+        }
+        $parks = array_values($parks);
+        $points = [$first, ...$parks, $last];
+        try {
+            $r = $this->sources->driveMatrix(array_map(fn ($p) => ['lat' => $p['lat'], 'lon' => $p['lon']], $points));
+        } catch (Throwable $e) {
+            $this->add('trip.order', 'Park order', 'unverified', 'Could not compare park orders: '.$e->getMessage());
+
+            return;
+        }
+        $planned = range(0, count($points) - 1);
+        $plannedCost = RoadTrip::pathCost($r['data'], $planned);
+        $best = RoadTrip::bestOrder($r['data']);
+        $names = fn ($order) => implode(' → ', array_map(fn ($i) => $points[$i]['name'], array_slice($order, 1, -1)));
+        $extra = $plannedCost - $best['cost'];
+        if (is_finite($plannedCost) && $extra > (int) config('planner.park_order_slack_minutes', 45)
+            && $extra > $best['cost'] * (float) config('planner.park_order_slack_pct', 8) / 100) {
+            $this->add('trip.order', 'Park order', 'fail', sprintf(
+                'The parks are visited in a roundabout order: %s is about %s of driving; %s is about %s, saving %s. Reorder the days to visit them in that order.',
+                $names($planned), self::hm((int) $plannedCost), $names($best['order']), self::hm((int) $best['cost']), self::hm((int) $extra)), $r['url']);
+        } else {
+            $this->add('trip.order', 'Park order', 'pass', 'Parks are visited in an efficient order ('.$names($planned).').', $r['url']);
+        }
+    }
 
     private function add(string $key, string $label, string $status, string $reason, ?string $url = null): void
     {

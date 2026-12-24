@@ -58,6 +58,8 @@ class PlanBuilder
     - Every stop names a `ref` copied exactly from the DATA: a geocode ref (like "S1#0"), a park code (like "zion"), a things_to_do ref (a long id), a campground ref (like "camp:zion:0"), or a place ref from nearby places (like "N12345" or "W678").
       Never invent a place. Coordinates, links, drive times and weather are filled in by code from your refs: don't write them.
     - Follow the traveler's wishes: time per stop, hike difficulty, driving limits, food style, budget.
+    - Road trips: split long drives across days to stay under the driving limit, and before a long empty stretch (remote desert or
+      mountain roads) add a fuel stop from nearby_places. Code warns the traveler about any stretch over 100 miles with no gas.
     - Never schedule a trail, road or area that an alert says is closed; put important alert cautions in tips, citing the park's source id.
     - Each day: start point first, then stops in visiting order, then the overnight stop (lodging or campground). Day 1 starts at the trip's start point.
     - `arrive` is the planned time (HH:MM); for the first stop it is the departure time. Code moves times later if the drive needs it.
@@ -68,7 +70,8 @@ class PlanBuilder
     - The plan is checked by code, which rejects: a different number of days than the traveler asked for ("weekend" = 2 days);
       a full day (not a long travel day at the start or end) with fewer than 2 hikes, viewpoints, sights or parks, so a day titled
       "Geysers" must include geyser stops; outdoor stops ending after sunset (in the weather DATA); any stop after 21:30; reaching the
-      overnight stop after 22:30; more than 8 hours of driving in one day; a wish in the request (walks, views, geysers, wildlife...) with
+      overnight stop after 22:30; more driving in one day than the traveler's limit (8 hours when they give none); parks visited in a
+      roundabout order (code compares it with the shortest order between the trip's start and end: visit them in route order); a wish in the request (walks, views, geysers, wildlife...) with
       no stop for it: walks need a hike stop, views a viewpoint stop, other wishes a thing to do whose name or details names it.
       Lodges, villages, stores and parking lots are not things to do. Too many places for the days? Drop places, and say so in scope_note.
 
@@ -113,6 +116,10 @@ class PlanBuilder
         $this->startDate = $startDate;
         $context = 'Today is '.now()->toDateString().'. Travelers: '.$travelers.'.'
             .($startDate ? " Trip starts on $startDate." : ' No start date given: pick a sensible season and say which in the summary.');
+        // T-234: spell out the traveler's own driving limit, so the plan is written to it rather than fixed later.
+        $limits = RoadTrip::limits($request);
+        $context .= ($limits['minutes'] ? ' Driving limit: at most '.intdiv($limits['minutes'], 60).' h'.($limits['minutes'] % 60 ? ' '.($limits['minutes'] % 60).' min' : '').' per day.' : '')
+            .($limits['miles'] ? " Driving limit: at most {$limits['miles']} miles per day." : '');
 
         $this->research("$context\n\nTrip request:\n$request", $onProgress);
 
