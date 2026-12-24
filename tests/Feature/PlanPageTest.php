@@ -84,4 +84,17 @@ class PlanPageTest extends TestCase
             ->assertSee('Bike route could not be recalculated.')
             ->assertDontSee('🚗');
     }
+
+    /** T-252: the planning page used to reload itself every 4 s, which looked like flickering. */
+    public function test_planning_page_polls_a_status_instead_of_reloading(): void
+    {
+        $trip = Trip::create(['request' => 'test', 'travelers' => 2, 'status' => 'planning', 'progress' => 'Checking weather']);
+        $html = $this->get(route('trips.show', $trip))->assertOk()->assertSee('Checking weather')->getContent();
+        $this->assertStringNotContainsString('http-equiv="refresh"', preg_replace('#<noscript>.*?</noscript>#s', '', $html));
+        $this->assertStringContainsString('/status', $html);
+
+        $this->get(route('trips.status', $trip))->assertOk()->assertExactJson(['finished' => false, 'progress' => 'Checking weather']);
+        $trip->setProgress('failed');
+        $this->get(route('trips.status', $trip))->assertJson(['finished' => true]);
+    }
 }

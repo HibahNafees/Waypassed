@@ -14,9 +14,9 @@
   .hero .tag i { width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); font-style:normal; animation:pulse 2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity:.35; } }
   .hero h1 { font-size:clamp(3rem, 9vw, 7.4rem); line-height:.92; letter-spacing:-.045em; margin:.22em 0 .22em; text-shadow:0 4px 40px rgba(0,0,0,.35); }
-  .hero h1 .hl { display:inline-block; white-space:nowrap; color:var(--accent); text-shadow:0 0 40px rgba(255,138,76,.45); }
-  /* Sunset across the word, letter by letter (each letter waves on its own, so no background-clip). */
-  .hero h1 .hl .bl { color:var(--accent); color:color-mix(in oklab, #ffc35c calc(var(--i) * 14%), #ff5f6d); }
+  .hero h1 .hl { display:inline-block; white-space:nowrap; color:var(--accent); text-shadow:0 0 40px rgba(239,228,205,.3); }
+  /* Off-white to cream across the word, letter by letter (no background-clip: letters move on their own). */
+  .hero h1 .hl .bl { color:var(--accent); color:color-mix(in oklab, #dcc9a3 calc(var(--i) * 14%), #faf5e9); }
   .hero .lead { font-size:clamp(1.02rem, 1.7vw, 1.2rem); max-width:560px; margin:0 0 1.5em; color:rgba(242,244,243,.86); }
   .hero .ctas { display:flex; flex-wrap:wrap; gap:12px; }
   .hero .ctas .btn { font-size:1.04rem; padding:14px 28px; }
@@ -26,7 +26,7 @@
   .hero .dots button:hover { box-shadow:none; }
   .hero .dots button::before { content:""; width:12px; height:12px; border-radius:50%; background:rgba(255,255,255,.35); border:1px solid rgba(255,255,255,.55); transition:background .3s, box-shadow .3s, scale .3s; }
   .hero .dots button:hover::before { background:rgba(255,255,255,.7); }
-  .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(255,138,76,.8); scale:1.25; }
+  .hero .dots button[aria-current="true"]::before { background:var(--accent); border-color:var(--accent); box-shadow:0 0 12px rgba(239,228,205,.6); scale:1.25; }
   /* Two stacked clips crossfade straight into each other; the next one is already loaded and playing (T-229). */
   .hero video { opacity:0; transition:opacity 1.2s ease; }
   .hero video.on { opacity:1; }

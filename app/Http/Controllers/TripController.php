@@ -53,6 +53,12 @@ class TripController extends Controller
         return view('trips.show', ['trip' => $trip]);
     }
 
+    /** T-252: what the planning page asks for every few seconds, instead of reloading itself. */
+    public function status(Trip $trip)
+    {
+        return response()->json(['finished' => $trip->isFinished(), 'progress' => $trip->progress ?? 'Queued'])->header('Cache-Control', 'no-store');
+    }
+
     public function download(Trip $trip, string $format)
     {
         abort_unless($trip->status === 'done', 404);

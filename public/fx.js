@@ -65,7 +65,7 @@
   // 5. Sparkle burst from an element (clip chips, the submit button).
   window.sparkle = (el) => {
     const r = el.getBoundingClientRect();
-    const marks = ['✦', '✧', '★', '·'], colors = ['#ff8a4c', '#ffffff', '#ffc35c'];
+    const marks = ['✦', '✧', '★', '·'], colors = ['#efe4cd', '#ffffff', '#dcc9a3'];
     for (let i = 0; i < 12; i++) {
       const s = document.createElement('span');
       s.className = 'spark';

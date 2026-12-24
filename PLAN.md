@@ -4,10 +4,10 @@ Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox, kept local) (Product
 Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
 
 ## Status (2026-12-24)
-- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `63cbd71` (T-251). 84/84 tests pass on main.
+- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `63cbd71` (T-251). 85/85 tests pass on main.
   Domain **waypassed.site** chosen; not bought yet (owner buys it later, ~$12/yr).
 - **Phases:** 1 done · 2 done except two owner items · 3 done · 4 and 5 not started.
-- **Open tickets:** none.
+- **Open tickets:** T-252 (planning page no longer reloads itself) and T-253 (cream accent) are on main, waiting for the deploy.
 - **Owner page:** https://waypassed.66-135-1-187.sslip.io/admin (Basic auth, user `admin`, password in vault row
   `waypassed-admin`, copied to the live `.env` as `ADMIN_PASSWORD`). Paid AI spend, plans this month, latest 25 plans.
   Budget figures appear nowhere on public pages (T-240).
@@ -40,8 +40,8 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
   queries, 3 public servers, retries. NPS park boundaries keep "things to do" inside the park (T-235).
   OSRM table API orders parks (T-234). Nominatim reverse names the town of an unnamed gas station.
 - **Design (owner, 2026-12-23):** dark cinematic, full-screen hero clips that crossfade every 6 s with 5 dots and
-  ripple under the cursor (still when the cursor is still), sunset accent (pink #ff5f6d → orange #ff8a4c → gold
-  #ffc35c), logo = a W drawn as a trail with a waypoint pin and a sparkle. Nothing tilted. Script/icon URLs carry a
+  ripple under the cursor (still when the cursor is still), cream accent on black
+  (#faf5e9 → #efe4cd → #dcc9a3; owner replaced the sunset colors 2026-12-24, T-253), logo = a W drawn as a trail with a waypoint pin and a sparkle. Nothing tilted. Script/icon URLs carry a
   content hash so a deploy never mixes old JS with a new page (T-230).
 - **Deploys (owner, 2026-12-23):** commit + push → `pending_review` ticket with a deploy plan → owner runs
   `pm approve T-n` → the travel-site agent runs the plan, verifies, closes the ticket and tells master.

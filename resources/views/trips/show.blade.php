@@ -19,11 +19,31 @@
 
 @section('content')
 @if (! $trip->isFinished())
-  @push('head')<meta http-equiv="refresh" content="4">@endpush
+  {{-- T-252: only the progress text changes while planning; a full reload every 4 s made the page blink. --}}
+  @push('head')<noscript><meta http-equiv="refresh" content="10"></noscript>@endpush
   <h1>Planning your trip…</h1>
-  <div class="card" data-reveal><span class="spinner"></span><strong>{{ $trip->progress ?? 'Queued' }}</strong>
-    <p class="muted small">Stage: {{ $trip->status }}. Every hike, drive, place and forecast is looked up, then re-checked. This page refreshes on its own.</p></div>
+  <div class="card" data-reveal><span class="spinner"></span><strong id="progress" role="status">{{ $trip->progress ?? 'Queued' }}</strong>
+    <p class="muted small">Every hike, drive, place and forecast is looked up, then re-checked. This can take a few minutes. Keep this page open: your plan appears here when it's ready.</p></div>
   <div class="card" data-reveal><div class="muted small">Your request</div>{{ $trip->request }}</div>
+  @push('scripts')
+  <script>
+    (() => {
+      const text = document.getElementById('progress'), url = @json(route('trips.status', $trip));
+      const check = async () => {
+        try {
+          const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+          if (r.ok) {
+            const s = await r.json();
+            if (s.finished) { location.reload(); return; }
+            if (text.textContent !== s.progress) text.textContent = s.progress;
+          }
+        } catch { /* offline for a moment: try again */ }
+        setTimeout(check, 3000);
+      };
+      setTimeout(check, 2000);
+    })();
+  </script>
+  @endpush
 
 @elseif ($trip->status === 'failed')
   <h1>We couldn't finish this plan</h1>
@@ -160,7 +180,7 @@
     <script>
       const days = {!! json_encode($mapDays, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};
       const routes = @json((object) ($trip->routes ?? []));
-      const colors = ['#ff8a4c', '#5ee0a0', '#7fa8ff', '#ff7ac8', '#e8ff5c', '#5ce1ff', '#ff7a6b'];
+      const colors = ['#efe4cd', '#5ee0a0', '#7fa8ff', '#ff7ac8', '#e8ff5c', '#5ce1ff', '#ff7a6b'];
       const map = L.map('map');
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
       const bounds = [];
