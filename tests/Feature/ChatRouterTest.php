@@ -163,7 +163,7 @@ class ChatRouterTest extends TestCase
         }
 
         $this->assertFalse(ChatRouter::canStartPlan());
-        $this->get('/')->assertOk()->assertSee('free AI services are busy')->assertDontSee('plan my trip →</button>', false);
+        $this->get('/')->assertOk()->assertSee('The planner is at capacity right now')->assertDontSee('budget')->assertDontSee('plan my trip →</button>', false);
     }
 
     public function test_short_per_minute_limit_waits_once_instead_of_paying(): void

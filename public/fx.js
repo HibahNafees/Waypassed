@@ -20,16 +20,23 @@
   // 2. Kawaii letters: [data-bouncy] is split into letters that wave in turn and squish on hover.
   document.querySelectorAll('[data-bouncy]').forEach(el => {
     const text = el.textContent;
-    el.setAttribute('aria-label', text);
     el.textContent = '';
+    // : keep the word as real (visually hidden) text; the letters are decoration, hidden from screen readers.
+    const real = document.createElement('span');
+    real.className = 'sr-only';
+    real.textContent = text;
+    el.appendChild(real);
+    const letters = document.createElement('span');
+    letters.className = 'letters';
+    letters.setAttribute('aria-hidden', 'true');
     [...text].forEach((c, i) => {
       const s = document.createElement('span');
       s.className = 'bl';
-      s.setAttribute('aria-hidden', 'true');
       s.style.setProperty('--i', i);
       s.textContent = c === ' ' ? ' ' : c;
-      el.appendChild(s);
+      letters.appendChild(s);
     });
+    el.appendChild(letters);
   });
 
   // Jelly squish on any letter tile or bouncy letter when the pointer touches it.

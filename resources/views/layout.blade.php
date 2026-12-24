@@ -33,7 +33,10 @@
   h1 { font-size:clamp(2rem, 4.5vw, 3rem); font-weight:800; line-height:1.05; margin:.3em 0 .4em; }
   h2 { font-size:1.6rem; font-weight:800; margin:1.8em 0 .6em; }
   .heading { text-align:center; margin:1.4em 0 .5em; font-size:clamp(2rem, 5vw, 3.2rem); line-height:1.1; font-weight:800; }
-  .heading .word { display:inline-block; white-space:nowrap; margin:0 .14em; }
+  .heading .word { display:inline-block; white-space:nowrap; margin:0 .02em; }
+  /* Decorative letter tiles: the real text sits beside them in .sr-only, so copying gives the words once (). */
+  .heading .tiles, [data-bouncy] .letters { -webkit-user-select:none; user-select:none; }
+  .sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
   .heading .word span { display:inline-block; }
   .heading .word:last-child { color:var(--accent); text-shadow:0 0 28px rgba(255,138,76,.35); }
   .card { background:var(--glass); border:1px solid var(--line); border-radius:var(--r); padding:22px 24px; margin:18px 0; overflow-x:auto; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }

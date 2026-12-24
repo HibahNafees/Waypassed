@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Ai\ChatRouter;
-use App\Ai\FireBudget;
 use App\Jobs\BuildTripPlan;
 use App\Models\Trip;
 use App\Planner\MapExport;
@@ -16,7 +15,6 @@ class TripController extends Controller
     {
         return view('trips.create', [
             'recent' => Trip::where('status', 'done')->latest()->limit(5)->get(),
-            'budget' => new FireBudget,
             'canPlan' => ChatRouter::canStartPlan(),
             'closedMessage' => self::closedMessage(),
         ]);
@@ -69,7 +67,7 @@ class TripController extends Controller
 
     private static function closedMessage(): string
     {
-        return 'The free AI services are busy and this month\'s paid AI budget is used up. Try again in an hour; paid plans open again on '
-            .(new FireBudget)->nextReset()->toFormattedDateString().'.';
+        // T-240: no budget figures or dates on public pages; the owner sees them on /admin.
+        return 'The planner is at capacity right now. Please try again in an hour.';
     }
 }

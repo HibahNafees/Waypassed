@@ -84,6 +84,7 @@ return [
         'NPS_API_KEY' => env('NPS_API_KEY'),
         'GEMINI_API_KEY' => env('GEMINI_API_KEY'),
         'GROQ_API_KEY' => env('GROQ_API_KEY'),
+        'ADMIN_PASSWORD' => env('ADMIN_PASSWORD'),
     ],
 
     // Read secrets from the devbox vault (firecontrol.ai_providers, peer auth) when env is empty.
