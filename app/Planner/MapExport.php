@@ -39,10 +39,13 @@ class MapExport
             $x->startElement('trk');
             $x->writeElement('name', 'Day '.($day['day'] ?? $di + 1).': '.($day['title'] ?? ''));
             $x->startElement('trkseg');
-            foreach ($line as [$lon, $lat]) {
+            foreach ($line as $pt) {
                 $x->startElement('trkpt');
-                $x->writeAttribute('lat', (string) $lat);
-                $x->writeAttribute('lon', (string) $lon);
+                $x->writeAttribute('lat', (string) $pt[1]);
+                $x->writeAttribute('lon', (string) $pt[0]);
+                if (isset($pt[2])) {
+                    $x->writeElement('ele', (string) $pt[2]); // T-244: bike routes carry elevation, for bike computers
+                }
                 $x->endElement();
             }
             $x->endElement();
@@ -79,7 +82,7 @@ class MapExport
                 $x->startElement('Placemark');
                 $x->writeElement('name', 'Route, day '.($day['day'] ?? $di + 1));
                 $x->startElement('LineString');
-                $x->writeElement('coordinates', implode(' ', array_map(fn ($p) => $p[0].','.$p[1], $line)));
+                $x->writeElement('coordinates', implode(' ', array_map(fn ($p) => $p[0].','.$p[1].(isset($p[2]) ? ','.$p[2] : ''), $line)));
                 $x->endElement();
                 $x->endElement();
             }

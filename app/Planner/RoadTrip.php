@@ -49,6 +49,76 @@ class RoadTrip
     }
 
     /**
+     * T-244: the traveler rides a bike between stops ("bike tour", "by bike", "bikepacking"...). A car trip that only
+     * mentions renting bikes for an afternoon is not a bike trip.
+     */
+    public static function bike(string $request): bool
+    {
+        $strong = '/\b(bike ?packing|bike[- ]?touring|cycle[- ]?touring|bicycle touring|(?:bike|bicycle|cycling|cycle|e-?bike|gravel) (?:trip|tour|holiday|vacation|getaway|weekend|route|ride)s?'
+            .'|by (?:bike|bicycle|e-?bike)|on (?:a |our |my )?(?:bikes?|bicycles?|e-?bikes?)|(?:ride|riding|bike|cycle|cycling|pedal) (?:from|between)'
+            .'|ride (?:our|my) (?:bikes?|bicycles?)|(?:km|kilometers?|kilometres?|mi|miles?) (?:a|per) day (?:on the bike|cycling|biking|riding))\b/i';
+
+        // A car trip with one bike outing ("by car, with an easy bike ride") stays a car trip, unless the tour itself is by bike.
+        $car = '/\b(by car|rental car|rent(?:ing)? a car|road[- ]?trip|driv(?:e|ing)|camper ?van|rv)\b/i';
+        $tour = '/\b(bike ?packing|(?:bike|bicycle|cycle)[- ]?touring|(?:[2-9]|\d{2,}|two|three|four|five|six|seven|multi)[- ]days? (?:\w+ )?(?:bike|bicycle|cycling|cycle|e-?bike) (?:trip|tour|ride|holiday|vacation)s?)\b/i';
+        if (! self::carFree($request) && preg_match($car, $request) && ! preg_match($tour, $request)) {
+            return false;
+        }
+
+        return (bool) preg_match($strong, $request)
+            || (self::carFree($request) && preg_match('/\b(bikes?|bicycles?|cycling|biking|e-?bikes?)\b/i', $request));
+    }
+
+    /** OpenRouteService profile for the kind of bike the request names. */
+    public static function bikeProfile(string $request): string
+    {
+        return match (true) {
+            (bool) preg_match('/\b(e-?bikes?|electric bikes?|pedelecs?)\b/i', $request) => 'cycling-electric',
+            (bool) preg_match('/\b(mountain bik\w*|mtb)\b/i', $request) => 'cycling-mountain',
+            (bool) preg_match('/\b(road bikes?|road cycling|racing bikes?)\b/i', $request) => 'cycling-road',
+            default => 'cycling-regular',
+        };
+    }
+
+    /**
+     * T-244: daily riding limits written in the request ("max 60 km a day", "40 miles a day", "4 hours of riding a day",
+     * "no more than 800 m of climbing a day"), or nulls. Distance is in km, climb in meters.
+     *
+     * @return array{minutes: ?int, km: ?float, climb_m: ?int}
+     */
+    public static function bikeLimits(string $request): array
+    {
+        $t = strtolower(str_replace(['½', ','], ['.5', ''], $request));
+        $perDay = '(?:a|per|each|every)\s*day|daily|\/\s*day';
+        $num = '(\d+(?:\.\d+)?)';
+        $cap = '(?:(?:max(?:imum)?|at\s+most|no\s+more\s+than|not\s+more\s+than|under|less\s+than|up\s+to|about|around|only|roughly)\s*)?';
+        $riding = '(?:\s+(?:of\s+)?(?:riding|cycling|biking|pedal+ing|on\s+the\s+bike|in\s+the\s+saddle))?';
+
+        $km = $minutes = $climb = null;
+        if (preg_match('/'.$cap.$num.'\s*(km|kms|kilomet(?:er|re)s?|mi|miles?)\b'.$riding.'\s*(?:'.$perDay.')/', $t, $m)) {
+            $km = str_starts_with($m[2], 'k') ? (float) $m[1] : round((float) $m[1] * 1.609344, 1);
+        }
+        if (preg_match('/'.$cap.$num.'\s*(?:h|hr|hrs|hours?)\b'.$riding.'\s*(?:'.$perDay.')/', $t, $m)) {
+            $minutes = (int) round((float) $m[1] * 60);
+        }
+        if (preg_match('/'.$cap.$num.'\s*(m|meters?|metres?|ft|feet)\b\s+(?:of\s+)?(?:climbing|climb|elevation(?:\s+gain)?|ascent|vertical|gain)/', $t, $m)) {
+            $climb = in_array($m[2], ['ft', 'feet'], true) ? (int) round((float) $m[1] / 3.28084) : (int) $m[1];
+        }
+
+        return [
+            'minutes' => $minutes !== null && $minutes >= 30 && $minutes <= 14 * 60 ? $minutes : null,
+            'km' => $km !== null && $km >= 5 && $km <= 400 ? $km : null,
+            'climb_m' => $climb !== null && $climb >= 50 && $climb <= 5000 ? $climb : null,
+        ];
+    }
+
+    /** T-245: the traveler wants to camp, so Recreation.gov campgrounds are fetched around each park. */
+    public static function camping(string $request): bool
+    {
+        return (bool) preg_match('/\b(camp|camping|campsites?|campgrounds?|tents?|rv|camper ?van|bike ?packing|backpacking)\b/i', $request);
+    }
+
+    /**
      * Car-free legs between consecutive stops, estimated from straight-line distance: a walk up to 2 km
      * (1.3x detour at 4.5 km/h), otherwise transit (1.35x at 18 km/h plus 10 minutes of waiting).
      * Labeled as estimates wherever they are shown.

@@ -4,10 +4,11 @@ Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox, kept local) (Product
 Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
 
 ## Status (2026-12-24)
-- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `a44bab1` (T-242). 66/66 tests pass.
+- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `a44bab1` (T-242). 79/79 tests pass on main.
   Domain **waypassed.site** chosen; not bought yet (owner buys it later, ~$12/yr).
-- **Phases:** 1 done · 2 done except two owner items · 3 two of four done · 4 and 5 not started.
-- **Open tickets:** none.
+- **Phases:** 1 done · 2 done except two owner items · 3 done · 4 and 5 not started.
+- **Open tickets:** T-244 to T-247 are on main, waiting for the deploy.
+  T-248: stargazing can be scheduled in the afternoon (not started).
 - **Owner page:** https://waypassed.66-135-1-187.sslip.io/admin (Basic auth, user `admin`, password in vault row
   `waypassed-admin`, copied to the live `.env` as `ADMIN_PASSWORD`). Paid AI spend, plans this month, latest 25 plans.
   Budget figures appear nowhere on public pages (T-240).
@@ -97,7 +98,7 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - [ ] **Owner:** buy **waypassed.site** (~$12/yr, later). Then: DNS A record → 66.135.1.187, nginx server_name,
       `certbot --nginx -d waypassed.site -d www.waypassed.site`, APP_URL, keep the sslip.io host redirecting to it.
 
-**Phase 3 — more trip types** (free data only; 2 of 4 done)
+**Phase 3 — more trip types** (free data only; done)
 - [x] Road-trip mode (T-234, T-235): the traveler's own daily limit ("max 4 hours of driving a day", "250 miles a
       day") is read from the request, told to the model and enforced per day; each day over 60 mi gets the gas
       stations along its route and any stretch over 100 mi with no gas is shown as "fill up at X"; with 2+ parks the
@@ -109,10 +110,15 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
       on-foot requests are car-free: walk (<=2 km) and transit estimates between stops, labeled as estimates, no
       drive limit or gas checks. Live test 2026-12-24 (San Francisco weekend without a car): 0 failed checks, $0.
       Not included: real transit timetables (no free US-wide source).
-- [ ] Camping: Recreation.gov RIDB for campsites and booking windows. **Blocked on the owner:** free RIDB key
-      (ridb.recreation.gov → sign up → API key), stored as vault row `ridb` (auth.api_key).
-- [ ] Bike mode: OpenRouteService bike profile + elevation, GPX per day. **Blocked on the owner:** free ORS key
-      (openrouteservice.org → sign up → token), stored as vault row `openrouteservice` (auth.api_key).
+- [x] Camping (T-245): camping requests get the Recreation.gov (RIDB) campgrounds within 30 miles of each park, with
+      reservable / first-come and a booking link; each one is re-checked. Open dates and free sites are not checked.
+      Key: vault row `ridb`, env `RIDB_API_KEY`.
+- [x] Bike mode (T-244): OpenRouteService routes (api.heigit.org) with distance, riding time and climbing; the traveler's
+      own daily limits, or 6 h and 1,500 m; GPX/KML carry elevation. A car trip with one bike outing stays a car trip.
+      Key: vault row `ors`, env `ORS_API_KEY` (2,000 requests/day).
+      Climbing is measured on a smoothed height profile, not ORS's own ascent, which is far too high (T-247).
+      Live test 2026-12-24 (3-day Zion bike + camping, max 40 mi and 2,000 ft a day): 0 failed checks, $0.
+- Plan page no longer crashes on a day without a drive check (T-246).
 - Also fixed on the way: past seasons move to next year (T-237); "skip if short" shows names, not map ids.
 
 **Phase 4 — only when someone would pay** (not started; owner decision, AI budget then $10-20/month)
@@ -123,8 +129,7 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - Not started.
 
 ## Next steps (in order)
-1. **Owner, free, ~5 min each:** get the RIDB key and/or the ORS key and add them to the vault (rows `ridb`,
-   `openrouteservice`). Then build camping (Phase 3) and/or bike mode, each with a live test before it ships.
+1. **Owner:** approve the bike + camping deploy (`pm approve`, see the open run ticket); the agent then deploys it.
 2. **Owner, free:** join Travelpayouts so "Book it" links earn commission; give the marker id (vault, then `.env`).
 3. **Owner, later (~$12/yr):** buy waypassed.site; then the agent sets up DNS, nginx, HTTPS and APP_URL (see Phase 2).
 4. **Watch:** the free Gemini 3.5 Flash quota (~20 requests/day) runs out after ~3 plans, then Flash-Lite answers.

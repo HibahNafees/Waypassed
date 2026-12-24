@@ -85,7 +85,18 @@ return [
         'GEMINI_API_KEY' => env('GEMINI_API_KEY'),
         'GROQ_API_KEY' => env('GROQ_API_KEY'),
         'ADMIN_PASSWORD' => env('ADMIN_PASSWORD'),
+        'ORS_API_KEY' => env('ORS_API_KEY'),
+        'RIDB_API_KEY' => env('RIDB_API_KEY'),
     ],
+
+    // T-244 bike mode: OpenRouteService on HeiGIT's host (api.openrouteservice.org is being retired). Key: vault row `ors`.
+    'ors_url' => env('ORS_URL', 'https://api.heigit.org/openrouteservice'),
+    // Riding limits per day when the traveler gives none.
+    'bike_max_minutes_per_day' => (int) env('BIKE_MAX_MINUTES_PER_DAY', 360),
+    'bike_max_climb_m_per_day' => (int) env('BIKE_MAX_CLIMB_M_PER_DAY', 1500),
+
+    // T-245 camping: Recreation.gov RIDB. Key: vault row `ridb`.
+    'ridb_url' => env('RIDB_URL', 'https://ridb.recreation.gov/api/v1'),
 
     // Read secrets from the devbox vault (firecontrol.ai_providers, peer auth) when env is empty.
     'vault_enabled' => (bool) env('VAULT_DB_ENABLED', false),

@@ -60,6 +60,22 @@ class ToolBox
                 'inputSchema' => ['type' => 'object', 'properties' => ['points' => ['type' => 'array', 'items' => $point, 'minItems' => 2, 'maxItems' => 25]], 'required' => ['points']],
             ],
             [
+                'name' => 'bike_route',
+                'description' => 'Bike distance, riding time and climbing between consecutive points (2-50 points, in order), from OpenRouteService. Use it for every leg of a bike trip instead of drive_time.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'points' => ['type' => 'array', 'items' => $point, 'minItems' => 2, 'maxItems' => 50],
+                    'profile' => ['type' => 'string', 'enum' => Sources::BIKE_PROFILES],
+                ], 'required' => ['points']],
+            ],
+            [
+                'name' => 'campgrounds',
+                'description' => 'Recreation.gov campgrounds (national parks, forests, lakes, BLM) near a point, nearest first, with whether they take reservations.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'lat' => ['type' => 'number'], 'lon' => ['type' => 'number'],
+                    'radius_miles' => ['type' => 'number', 'description' => 'Search radius, default 25, max 50'],
+                ], 'required' => ['lat', 'lon']],
+            ],
+            [
                 'name' => 'weather',
                 'description' => 'Daily weather plus sunrise and sunset for one location and date range (max 16 days). Within the next 15 days this is a forecast; further out it returns last year\'s weather on the same dates, labeled as typical, not a forecast.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
@@ -125,6 +141,8 @@ class ToolBox
                 'park_details' => $this->sources->parkDetails((string) $input['park_code']),
                 'city_details' => $this->sources->city((string) $input['query']),
                 'drive_time' => $this->sources->drive($input['points']),
+                'bike_route' => $this->sources->bike($input['points'], (string) ($input['profile'] ?? 'cycling-regular')),
+                'campgrounds' => $this->sources->campgrounds((float) $input['lat'], (float) $input['lon'], (float) ($input['radius_miles'] ?? 25)),
                 'weather' => $this->sources->weather((float) $input['lat'], (float) $input['lon'], (string) $input['start_date'], (string) $input['end_date']),
                 'nearby_places' => $this->sources->nearby((float) $input['lat'], (float) $input['lon'], (string) $input['kind'], min((float) ($input['radius_km'] ?? 15), 60)),
                 default => throw new \RuntimeException("Unknown tool '$name'."),

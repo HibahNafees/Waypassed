@@ -58,4 +58,30 @@ class PlanPageTest extends TestCase
             ->assertSee('25 min walking')
             ->assertSee('2 transit rides');
     }
+
+    /** T-246: a day with no drive check whose timing failed used to throw an undefined-key error. */
+    public function test_car_free_day_with_failed_timing_still_renders(): void
+    {
+        $trip = $this->trip(
+            ['stops' => [self::stop('Hotel', 'lodging', 41.88, -87.63, '09:00'), self::stop('Art Institute', 'sight', 41.88, -87.62, '09:30')]],
+            ['d0.timing' => self::item('fail', 'Too late in the day.')],
+        );
+
+        $this->get(route('trips.show', $trip))->assertOk()->assertSee('Too late in the day.');
+    }
+
+    public function test_bike_trip_page_shows_ride_and_failed_ride_reason(): void
+    {
+        $trip = $this->trip(
+            ['stops' => [self::stop('Springdale', 'start', 37.19, -113.0, '09:00'), self::stop('South Campground', 'campground', 37.2, -112.99, '15:00')],
+                'ride' => ['miles' => 38.2, 'km' => 61.5, 'minutes' => 250, 'climb_ft' => 1850, 'climb_m' => 564, 'sources' => ['S1']]],
+            ['d0.ride' => self::item('fail', 'Bike route could not be recalculated.')],
+        );
+
+        $this->get(route('trips.show', $trip))->assertOk()
+            ->assertSee('38.2 mi (61.5 km)')
+            ->assertSee('1,850 ft climbing')
+            ->assertSee('Bike route could not be recalculated.')
+            ->assertDontSee('🚗');
+    }
 }

@@ -3,7 +3,9 @@
 namespace App\Planner;
 
 use App\Support\Vault;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -250,6 +252,187 @@ class Sources
         return ['url' => $url, 'data' => $data];
     }
 
+    public const BIKE_PROFILES = ['cycling-regular', 'cycling-road', 'cycling-mountain', 'cycling-electric'];
+
+    /**
+     * T-244: bike legs between consecutive points, from OpenRouteService (HeiGIT), with climbing.
+     * With $geometry, also returns the route line as [lon, lat, elevation m] for maps and GPX.
+     */
+    public function bike(array $points, string $profile = 'cycling-regular', bool $geometry = false): array
+    {
+        if (count($points) < 2 || count($points) > 50) {
+            throw new RuntimeException('bike_route needs between 2 and 50 points.');
+        }
+        $profile = in_array($profile, self::BIKE_PROFILES, true) ? $profile : 'cycling-regular';
+        $key = Vault::get('ors', 'api_key', 'ORS_API_KEY');
+        if (! $key) {
+            throw new RuntimeException('Bike routing is not set up (no OpenRouteService key).');
+        }
+        $coords = array_map(fn ($p) => [round((float) $p['lon'], 5), round((float) $p['lat'], 5)], array_values($points));
+        $api = rtrim((string) config('planner.ors_url'), '/')."/v2/directions/$profile/geojson";
+        $json = $this->remember('ors:'.md5($api.json_encode($coords)), 86400 * 7, function () use ($api, $coords, $key) {
+            $r = Http::withUserAgent(config('planner.user_agent'))->accept('application/geo+json, application/json')->timeout(40)
+                ->retry(2, 1500, fn ($e) => $e instanceof ConnectionException || ($e instanceof RequestException && $e->response->serverError()), throw: false)
+                ->withHeaders(['Authorization' => $key])
+                ->post($api, ['coordinates' => $coords, 'elevation' => true]); // instructions stay on: per-leg segments only come with them
+            if ($r->status() === 429) {
+                throw new RuntimeException('Bike routing is busy (daily limit reached); try again later.');
+            }
+            $j = $r->json();
+            if (isset($j['error'])) {
+                throw new RuntimeException('No bike route: '.(is_array($j['error']) ? ($j['error']['message'] ?? 'unknown') : $j['error']));
+            }
+            $r->throw();
+            foreach ($j['features'][0]['properties']['segments'] ?? [] as $i => $seg) {
+                unset($j['features'][0]['properties']['segments'][$i]['steps']); // turn-by-turn text: not used, keeps the cache small
+            }
+
+            return $j;
+        });
+        $f = $json['features'][0] ?? null;
+        if ($f === null) {
+            throw new RuntimeException('No bike route found.');
+        }
+        $p = $f['properties'];
+        $m = (float) ($p['summary']['distance'] ?? 0);
+        // T-247: OpenRouteService's own ascent adds up elevation noise; measure climbing on the smoothed profile, leg by leg.
+        $line = $f['geometry']['coordinates'] ?? [];
+        $way = $p['way_points'] ?? [];
+        $climbs = [];
+        foreach ($p['segments'] ?? [] as $i => $l) {
+            $part = isset($way[$i], $way[$i + 1]) ? array_slice($line, $way[$i], $way[$i + 1] - $way[$i] + 1) : [];
+            $climbs[] = self::climb($part) ?? [(float) ($l['ascent'] ?? 0), (float) ($l['descent'] ?? 0)];
+        }
+        $climb = array_sum(array_column($climbs, 0));
+        $data = [
+            'profile' => $profile,
+            'total_km' => round($m / 1000, 1),
+            'total_miles' => round($m / 1609.344, 1),
+            'total_minutes' => (int) round(($p['summary']['duration'] ?? 0) / 60),
+            'climb_m' => (int) round($climb),
+            'climb_ft' => (int) round($climb * 3.28084),
+            'descent_m' => (int) round(array_sum(array_column($climbs, 1))),
+            'legs' => array_map(fn ($l, $c) => [
+                'km' => round(($l['distance'] ?? 0) / 1000, 1),
+                'miles' => round(($l['distance'] ?? 0) / 1609.344, 1),
+                'minutes' => (int) round(($l['duration'] ?? 0) / 60),
+                'climb_m' => (int) round($c[0]),
+            ], $p['segments'] ?? [], $climbs),
+            'note' => 'Riding time at a steady pace on OpenStreetMap roads and paths, with elevation (OpenRouteService); add time for breaks, wind and a loaded bike.',
+        ];
+        if ($geometry) {
+            $data['line'] = array_map(fn ($c) => isset($c[2]) ? [$c[0], $c[1], round((float) $c[2], 1)] : [$c[0], $c[1]], $line);
+        }
+        $a = $coords[0];
+        $b = $coords[count($coords) - 1];
+
+        // A page the traveler can open: the same start and end on openstreetmap.org (bicycle). Times come from OpenRouteService.
+        return ['url' => "https://www.openstreetmap.org/directions?engine=fossgis_valhalla_bicycle&route={$a[1]},{$a[0]};{$b[1]},{$b[0]}", 'data' => $data];
+    }
+
+    /**
+     * T-247: climb and descent in meters along [lon, lat, elevation] points: resampled every 50 m, median over 500 m,
+     * and only rises or falls of 5 m or more count. Null when the line has no elevation.
+     *
+     * @return array{0: float, 1: float}|null
+     */
+    public static function climb(array $line): ?array
+    {
+        $pts = [];
+        $d = 0.0;
+        $prev = null;
+        foreach ($line as $p) {
+            if (! isset($p[2])) {
+                return null;
+            }
+            $d += $prev === null ? 0 : 1000 * self::km((float) $prev[1], (float) $prev[0], (float) $p[1], (float) $p[0]);
+            $pts[] = [$d, (float) $p[2]];
+            $prev = $p;
+        }
+        if (count($pts) < 2) {
+            return null;
+        }
+        $ele = [];
+        for ($x = 0.0, $j = 0; $x < $d + 50; $x += 50) {
+            $at = min($x, $d); // the end point always counts
+            while ($j < count($pts) - 2 && $pts[$j + 1][0] < $at) {
+                $j++;
+            }
+            [[$x0, $y0], [$x1, $y1]] = [$pts[$j], $pts[$j + 1]];
+            $ele[] = $x1 > $x0 ? $y0 + ($y1 - $y0) * ($at - $x0) / ($x1 - $x0) : $y1;
+        }
+        $up = $down = 0.0;
+        $ref = null;
+        foreach (array_keys($ele) as $i) {
+            $half = min(5, $i, count($ele) - 1 - $i); // narrower window near the ends, so they are not cut off
+            $w = array_slice($ele, $i - $half, 2 * $half + 1);
+            sort($w);
+            $y = $w[$half];
+            $ref ??= $y;
+            if (abs($y - $ref) >= 5) {
+                $y > $ref ? $up += $y - $ref : $down += $ref - $y;
+                $ref = $y;
+            }
+        }
+
+        return [$up, $down];
+    }
+
+    /** T-245: Recreation.gov campgrounds (national parks, forests, lakes...) near a point, nearest first. */
+    public function campgrounds(float $lat, float $lon, float $radiusMiles = 25): array
+    {
+        $radiusMiles = max(1, min($radiusMiles, 50));
+        $params = ['latitude' => round($lat, 4), 'longitude' => round($lon, 4), 'radius' => $radiusMiles, 'limit' => 50];
+        $json = $this->remember('ridb:'.md5(json_encode($params)), 86400, fn () => $this->ridb('/facilities', $params));
+        $list = [];
+        foreach ($json['RECDATA'] ?? [] as $f) {
+            $flat = (float) ($f['FacilityLatitude'] ?? 0);
+            $flon = (float) ($f['FacilityLongitude'] ?? 0);
+            if (($f['FacilityTypeDescription'] ?? '') !== 'Campground' || ($f['Enabled'] ?? true) === false || ($flat == 0.0 && $flon == 0.0)) {
+                continue;
+            }
+            $list[] = [
+                'rec_id' => (string) $f['FacilityID'],
+                'name' => self::recName((string) $f['FacilityName']),
+                'lat' => $flat,
+                'lon' => $flon,
+                'km_away' => round(self::km($lat, $lon, $flat, $flon), 1),
+                'reservable' => (bool) ($f['Reservable'] ?? false),
+                'url' => self::recUrl((string) $f['FacilityID']),
+            ];
+        }
+        usort($list, fn ($a, $b) => $a['km_away'] <=> $b['km_away']);
+
+        return ['url' => 'https://www.recreation.gov/search?inventory_type=camping&lat='.round($lat, 4).'&lng='.round($lon, 4), 'data' => array_slice($list, 0, 15)];
+    }
+
+    /** T-245: one Recreation.gov campground, or data null when it is no longer listed. */
+    public function campground(string $recId): array
+    {
+        $f = $this->remember('ridb:f:'.$recId, 86400, fn () => $this->ridb('/facilities/'.rawurlencode($recId), []));
+        $ok = ($f['FacilityID'] ?? '') !== '' && ($f['Enabled'] ?? false) !== false;
+
+        return ['url' => self::recUrl($recId), 'data' => $ok ? [
+            'rec_id' => (string) $f['FacilityID'],
+            'name' => self::recName((string) ($f['FacilityName'] ?? '')),
+            'type' => $f['FacilityTypeDescription'] ?? null,
+            'reservable' => (bool) ($f['Reservable'] ?? false),
+        ] : null];
+    }
+
+    public static function recUrl(string $recId): string
+    {
+        return 'https://www.recreation.gov/camping/campgrounds/'.rawurlencode($recId);
+    }
+
+    /** "SOUTH CAMPGROUND (UT)" -> "South Campground". */
+    public static function recName(string $name): string
+    {
+        $n = trim(preg_replace('/\s*\([A-Z]{2}\)\s*$/', '', $name));
+
+        return $n === strtoupper($n) ? ucwords(strtolower($n), " -/(") : $n;
+    }
+
     /**
      * Gas stations near a route line ([lon, lat] pairs), from OpenStreetMap via Overpass (T-234).
      */
@@ -461,6 +644,20 @@ class Sources
         }
 
         return $r->throw()->json();
+    }
+
+    private function ridb(string $path, array $params): array
+    {
+        $key = Vault::get('ridb', 'api_key', 'RIDB_API_KEY');
+        if (! $key) {
+            throw new RuntimeException('Campground data is not set up (no Recreation.gov key).');
+        }
+        $r = $this->http()->withHeaders(['apikey' => $key])->get(rtrim((string) config('planner.ridb_url'), '/').$path, $params);
+        if ($r->status() === 429) {
+            throw new RuntimeException('Recreation.gov is busy; try again in a minute.');
+        }
+
+        return $r->throw()->json() ?? [];
     }
 
     private function nominatim(string $path, array $params): array

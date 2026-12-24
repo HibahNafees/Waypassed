@@ -38,7 +38,7 @@ class PlanTrip extends Command
                 $c = $trip->checks['items']["d$di.s$si"] ?? null;
                 $this->line(sprintf('  %-5s %-11s %s  [%s] %s', $s['arrive'] ?? '', $s['kind'], $s['name'], $c['status'] ?? 'no check', $c['reason'] ?? ''));
             }
-            foreach (['drive', 'timing', 'weather'] as $k) {
+            foreach (['drive', 'ride', 'transit', 'timing', 'weather'] as $k) {
                 if ($c = $trip->checks['items']["d$di.$k"] ?? null) {
                     $this->line("  $k: [{$c['status']}] {$c['reason']}");
                 }

@@ -44,8 +44,19 @@ class PlanEnricher
 
             $located = array_values(array_filter($day['stops'], fn ($s) => isset($s['lat'], $s['lon'])));
             $legs = null;
-            unset($day['drive'], $day['transit']);
-            if (($plan['travel_mode'] ?? 'car') === 'car-free' && count($located) === count($day['stops']) && count($located) >= 2) {
+            unset($day['drive'], $day['transit'], $day['ride']);
+            if (($plan['travel_mode'] ?? 'car') === 'bike' && count($located) === count($day['stops']) && count($located) >= 2) {
+                // T-244: bike trip: real bike routes with climbing (OpenRouteService) instead of driving.
+                $r = $this->tools->call('bike_route', ['points' => array_map(fn ($s) => ['lat' => $s['lat'], 'lon' => $s['lon']], array_slice($located, 0, 50)),
+                    'profile' => $plan['bike_profile'] ?? 'cycling-regular']);
+                if ($r['error'] === null) {
+                    $legs = $r['data']['legs'];
+                    $day['ride'] = ['miles' => $r['data']['total_miles'], 'km' => $r['data']['total_km'], 'minutes' => $r['data']['total_minutes'],
+                        'climb_ft' => $r['data']['climb_ft'], 'climb_m' => $r['data']['climb_m'], 'sources' => [$r['id']]];
+                } else {
+                    $this->problems[] = "$label: no bike route between its stops ({$r['error']}). Choose stops reachable by bike.";
+                }
+            } elseif (($plan['travel_mode'] ?? 'car') === 'car-free' && count($located) === count($day['stops']) && count($located) >= 2) {
                 // T-238: no car: walking and transit estimates instead of driving.
                 $legs = RoadTrip::cityLegs($day['stops']);
                 $day['transit'] = RoadTrip::cityTotals($legs) + ['estimate' => true];
@@ -105,7 +116,7 @@ class PlanEnricher
         $stop['kind'] = in_array($stop['kind'] ?? '', PlanSchema::STOP_KINDS, true) ? $stop['kind'] : 'other';
         $ref = trim((string) ($stop['ref'] ?? ''));
         // Coordinates, ids, links and sources only ever come from the data, never from the model.
-        unset($stop['lat'], $stop['lon'], $stop['sources'], $stop['url'], $stop['nps_id'], $stop['osm_ref'], $stop['park_code']);
+        unset($stop['lat'], $stop['lon'], $stop['sources'], $stop['url'], $stop['nps_id'], $stop['osm_ref'], $stop['park_code'], $stop['rec_id']);
         if ($ref === '') {
             $this->problems[] = "$where has no ref: every stop must use a ref from the DATA.";
 
@@ -136,7 +147,13 @@ class PlanEnricher
             }
         }
         foreach ($this->tools->evidence as $e) {
-            if ($e['tool'] === 'nearby_places') {
+            if ($e['tool'] === 'campgrounds') {
+                foreach ($e['data'] as $c) {
+                    if ('rec:'.$c['rec_id'] === $t) {
+                        return (string) $c['name'];
+                    }
+                }
+            } elseif ($e['tool'] === 'nearby_places') {
                 foreach ($e['data'] as $p) {
                     if (($p['osm_ref'] ?? null) === $t) {
                         return (string) ($p['name'] ?? $t);
@@ -152,7 +169,7 @@ class PlanEnricher
         }
 
         // An unresolved bare ref is meaningless to the traveler: drop it.
-        return preg_match('/^([NWR]\d+|[0-9A-F]{8}-[0-9A-F-]{27})$/i', $t) ? '' : $t;
+        return preg_match('/^([NWR]\d+|rec:\d+|camp:[a-z]+:\d+|[0-9A-F]{8}-[0-9A-F-]{27})$/i', $t) ? '' : $t;
     }
 
     /** @return array<string, mixed>|null fields to merge into the stop */
@@ -172,6 +189,14 @@ class PlanEnricher
                         $area = preg_match('#^(boundary|place)/#', (string) ($r['kind'] ?? ''));
 
                         return $r ? array_filter(['lat' => $r['lat'], 'lon' => $r['lon'], 'osm_ref' => $area ? null : ($r['osm_ref'] ?? null), 'sources' => [$id]]) : null;
+                    }
+                    break;
+                case 'campgrounds':
+                    // T-245: Recreation.gov campground ("rec:272266").
+                    foreach ($data as $c) {
+                        if ('rec:'.$c['rec_id'] === $ref) {
+                            return ['lat' => $c['lat'], 'lon' => $c['lon'], 'rec_id' => $c['rec_id'], 'kind' => 'campground', 'url' => $c['url'], 'sources' => [$id]];
+                        }
                     }
                     break;
                 case 'nearby_places':

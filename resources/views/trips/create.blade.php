@@ -61,6 +61,7 @@
       "Utah's Mighty 5 national parks in 6 days from Las Vegas. Easy to moderate hikes, 2+ hours in each park, cheap local food, max 4 hours driving a day.",
       "3 days in Acadia National Park from Boston. Sunrise on Cadillac Mountain, an easy coastal hike, lobster that isn't overpriced.",
       "Weekend road trip from Phoenix to the Grand Canyon South Rim and Sedona. Two easy hikes and a sunset viewpoint.",
+      "3-day bike trip around Zion from Springdale with camping. Max 40 miles a day and 2,000 ft of climbing.",
   ];
   $clips = [['vid-1', 'ocean'], ['vid-2', 'sand dunes'], ['vid-5', 'forest'], ['vid-3', 'fall colors'], ['vid-4', 'city at night']];
   $parks = ['zion', 'yosemite', 'grand canyon', 'acadia', 'yellowstone', 'arches', 'glacier', 'joshua tree', 'great smoky mtns', 'olympic', 'bryce canyon', 'rocky mountain'];

@@ -31,11 +31,18 @@ class Digest
                 'rain%' => $d['rain_chance_pct'] ?? null, 'sunrise' => $d['sunrise'] ?? null, 'sunset' => $d['sunset'] ?? null,
             ], fn ($v) => $v !== null), $data['days'] ?? [])],
             'drive_time' => ['miles' => $data['total_miles'], 'minutes' => $data['total_minutes'], 'legs' => $data['legs']],
+            'bike_route' => ['miles' => $data['total_miles'], 'km' => $data['total_km'], 'minutes' => $data['total_minutes'], 'climb_ft' => $data['climb_ft'],
+                'legs' => array_map(fn ($l) => ['miles' => $l['miles'], 'minutes' => $l['minutes'], 'climb_ft' => (int) round($l['climb_m'] * 3.28084)], $data['legs'])],
+            'campgrounds' => array_map(fn ($c) => [
+                'ref' => 'rec:'.$c['rec_id'], 'name' => self::clip($c['name'], 60), 'km' => $c['km_away'], 'booking' => $c['reservable'] ? 'reservable' : 'first-come',
+            ], $data),
             default => $data,
         };
 
         $head = ['source_id' => $id, 'tool' => $tool];
-        if ($tool === 'nearby_places') {
+        if ($tool === 'campgrounds') {
+            $head['around'] = isset($input['lat'], $input['lon']) ? round($input['lat'], 3).','.round($input['lon'], 3) : null;
+        } elseif ($tool === 'nearby_places') {
             $head['kind'] = $input['kind'] ?? null;
             $head['around'] = isset($input['lat'], $input['lon']) ? round($input['lat'], 3).','.round($input['lon'], 3) : null;
         } elseif ($tool === 'weather') {

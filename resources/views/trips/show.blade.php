@@ -64,6 +64,7 @@
     <div class="card" data-reveal>
       <div class="facts">
         @if (! empty($day['transit']))<span>🚶 {{ $hm((int) $day['transit']['walk_minutes']) }} walking @if ($day['transit']['transit_rides']) · 🚇 {{ $day['transit']['transit_rides'] }} transit {{ $day['transit']['transit_rides'] > 1 ? 'rides' : 'ride' }} ({{ $hm((int) $day['transit']['transit_minutes']) }})@endif {!! $badge($checks["d$di.transit"] ?? null) !!}</span>@endif
+        @if (! empty($day['ride']))<span>🚲 {{ $day['ride']['miles'] }} mi ({{ $day['ride']['km'] }} km) · {{ $hm((int) $day['ride']['minutes']) }} riding · ⛰️ {{ number_format($day['ride']['climb_ft']) }} ft climbing {!! $badge($checks["d$di.ride"] ?? null) !!}</span>@endif
         @if (! empty($day['drive']))<span>🚗 {{ $day['drive']['miles'] }} mi · {{ $hm((int) $day['drive']['minutes']) }} driving {!! $badge($checks["d$di.drive"] ?? null) !!}</span>@endif
         @if ($wx)
           <span>☀️ {{ $wx['conditions'] ?? '' }} {{ isset($wx['high_f']) ? round($wx['high_f']).'° / '.round($wx['low_f']).'°F' : '' }}
@@ -78,8 +79,10 @@
       @if (! empty($fuel[$di]['gaps']))
         <p class="note small">⛽ {{ $checks["d$di.fuel"]['reason'] ?? '' }}</p>
       @endif
-      @if (($checks["d$di.drive"]['status'] ?? '') === 'fail' || ($checks["d$di.timing"]['status'] ?? '') === 'fail')
-        <p class="error small">{{ $checks["d$di.drive"]['status'] === 'fail' ? $checks["d$di.drive"]['reason'] : '' }} {{ ($checks["d$di.timing"]['status'] ?? '') === 'fail' ? $checks["d$di.timing"]['reason'] : '' }}</p>
+      {{-- T-246: a day without a drive check (car-free, bike) must not break the page when its timing fails. --}}
+      @php $dayFails = collect(["d$di.drive", "d$di.ride", "d$di.timing"])->filter(fn ($k) => ($checks[$k]['status'] ?? '') === 'fail')->map(fn ($k) => $checks[$k]['reason']); @endphp
+      @if ($dayFails->isNotEmpty())
+        <p class="error small">{{ $dayFails->implode(' ') }}</p>
       @endif
 
       @foreach ($day['stops'] as $si => $stop)

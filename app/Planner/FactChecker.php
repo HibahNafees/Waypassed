@@ -27,6 +27,11 @@ class FactChecker
     /** T-238: the plan is car-free: walking/transit estimates, no driving checks. */
     private bool $carFree = false;
 
+    /** T-244: car, car-free or bike; and the riding limits for bike trips. */
+    private string $mode = 'car';
+
+    private array $bike = [];
+
     public function __construct(private Sources $sources) {}
 
     private const ACTIVITY = ['park', 'hike', 'viewpoint', 'sight'];
@@ -40,7 +45,9 @@ class FactChecker
         $weather = [];
         $fuel = [];
         $this->limits = $request !== null ? RoadTrip::limits($request) : ['minutes' => null, 'miles' => null];
-        $this->carFree = ($plan['travel_mode'] ?? 'car') === 'car-free';
+        $this->mode = in_array($plan['travel_mode'] ?? 'car', ['car', 'car-free', 'bike'], true) ? $plan['travel_mode'] ?? 'car' : 'car';
+        $this->carFree = $this->mode === 'car-free';
+        $this->bike = $this->mode === 'bike' ? PlanBuilder::bikeLimitsFor($request ?? '') : [];
 
         $this->checkPlaces($plan);
         if ($request !== null) {
@@ -55,7 +62,18 @@ class FactChecker
             $date = $day['date'] ?? null;
 
             $legs = null;
-            if ($this->carFree && count($stops) >= 2) {
+            if ($this->mode === 'bike' && count($stops) >= 2) {
+                try {
+                    $route = $this->sources->fresh()->bike(array_slice($stops, 0, 50), $plan['bike_profile'] ?? 'cycling-regular', geometry: true);
+                    $routes[$di] = $route['data']['line'];
+                    $legs = $route['data']['legs'];
+                    $d = $route['data'];
+                    $this->add("d$di.ride", "$label ride", 'pass', sprintf('Recalculated by bike: %s mi (%s km), %s of riding, %s ft (%s m) of climbing. Riding time only: add breaks.',
+                        $d['total_miles'], $d['total_km'], self::hm($d['total_minutes']), number_format($d['climb_ft']), number_format($d['climb_m'])), $route['url']);
+                } catch (Throwable $e) {
+                    $this->add("d$di.ride", "$label ride", 'fail', 'Bike route could not be recalculated: '.$e->getMessage());
+                }
+            } elseif ($this->carFree && count($stops) >= 2) {
                 $legs = RoadTrip::cityLegs($stops);
                 $routes[$di] = array_map(fn ($s) => [(float) $s['lon'], (float) $s['lat']], $stops);
                 $t = RoadTrip::cityTotals($legs);
@@ -98,7 +116,9 @@ class FactChecker
                 if (in_array($stop['kind'], self::OUTDOOR, true) && ! empty($stop['park_code'])) {
                     $this->checkParkStop("d$di.s$si", $stop, $date);
                 }
-                if ($stop['kind'] === 'campground' && ! empty($stop['park_code']) && empty($stop['osm_ref'])) {
+                if ($stop['kind'] === 'campground' && ! empty($stop['rec_id'])) {
+                    $this->checkRecCampground("d$di.s$si", $stop);
+                } elseif ($stop['kind'] === 'campground' && ! empty($stop['park_code']) && empty($stop['osm_ref'])) {
                     $this->checkCampground("d$di.s$si", $stop);
                 }
                 if (! empty($stop['url'])) {
@@ -296,7 +316,7 @@ class FactChecker
 
         foreach ($stops as $i => $s) {
             // T-235: an OSM thing to do reached by a huge detour is most likely a same-named place on back roads.
-            if ($i > 0 && isset($legs[$i - 1]) && ! empty($s['osm_ref']) && in_array($s['kind'], self::ACTIVITY, true)) {
+            if ($this->mode === 'car' && $i > 0 && isset($legs[$i - 1]) && ! empty($s['osm_ref']) && in_array($s['kind'], self::ACTIVITY, true)) {
                 $prev = $stops[$i - 1];
                 $crow = Sources::km((float) $prev['lat'], (float) $prev['lon'], (float) $s['lat'], (float) $s['lon']);
                 if (RoadTrip::isDetour($crow, (int) $legs[$i - 1]['minutes'])) {
@@ -313,8 +333,9 @@ class FactChecker
             if ($next && isset($next['arrive'], $legs[$i])) {
                 $needed = $leave + $legs[$i]['minutes'];
                 if ($needed > self::minutes($next['arrive']) + 10) {
-                    $problems[] = sprintf('can\'t reach %s by %s (leaving %s at %s plus %s drive = %s)',
-                        $next['name'], $next['arrive'], $s['name'], self::clock($leave), self::hm($legs[$i]['minutes']), self::clock($needed));
+                    $problems[] = sprintf('can\'t reach %s by %s (leaving %s at %s plus %s %s = %s)',
+                        $next['name'], $next['arrive'], $s['name'], self::clock($leave), self::hm($legs[$i]['minutes']),
+                        ['bike' => 'ride', 'car-free' => 'walk or ride'][$this->mode] ?? 'drive', self::clock($needed));
                 }
             }
             if ($sunset !== null && in_array($s['kind'], self::OUTDOOR, true) && $leave > $sunset) {
@@ -330,8 +351,11 @@ class FactChecker
                 $problems[] = sprintf('%s at %s is too late in the day', $s['name'], $s['arrive']);
             }
         }
-        $driving = $this->carFree ? 0 : array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
-        $miles = $this->carFree ? 0 : array_sum(array_map(fn ($l) => (float) $l['miles'], $legs ?? []));
+        if ($this->mode === 'bike') {
+            $this->checkRiding($legs ?? [], $problems);
+        }
+        $driving = $this->mode !== 'car' ? 0 : array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
+        $miles = $this->mode !== 'car' ? 0 : array_sum(array_map(fn ($l) => (float) $l['miles'], $legs ?? []));
         $maxDrive = (int) config('planner.max_drive_minutes_per_day', 480);
         $asked = $this->limits['minutes'] !== null && $this->limits['minutes'] < $maxDrive;
         $maxDrive = $asked ? $this->limits['minutes'] : $maxDrive;
@@ -499,7 +523,8 @@ class FactChecker
     {
         $driving = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs ?? []));
         $travelDay = ($di === 0 || $di === $days - 1) && $driving >= 4 * 60;
-        if ($travelDay || $days === 1 && $driving >= 4 * 60) {
+        // T-244: on a bike trip, two hours or more in the saddle is the day's activity.
+        if ($travelDay || $days === 1 && $driving >= 4 * 60 || $this->mode === 'bike' && $driving >= 2 * 60) {
             return;
         }
         $n = collect($day['stops'] ?? [])->filter(fn ($s, $si) => in_array($s['kind'] ?? '', self::ACTIVITY, true) && ! isset($this->wrongKind["d$di.s$si"]))->count();
@@ -508,6 +533,48 @@ class FactChecker
             $this->add("d$di.content", "$label things to do", 'fail',
                 "$label$title has only $n thing(s) to do. Add hikes, viewpoints or sights from the DATA that match the day.");
         }
+    }
+
+    /** T-244: a bike day must stay within the riding time, distance and climbing limits (10% slack on distance and climb). */
+    private function checkRiding(array $legs, array &$problems): void
+    {
+        $asked = $this->bike['asked'];
+        $minutes = array_sum(array_map(fn ($l) => (int) $l['minutes'], $legs));
+        $km = array_sum(array_map(fn ($l) => (float) $l['km'], $legs));
+        $climb = array_sum(array_map(fn ($l) => (int) ($l['climb_m'] ?? 0), $legs));
+        if ($minutes > $this->bike['minutes']) {
+            $problems[] = sprintf('%s of riding in one day (%s %s): drop a stop or split the day', self::hm($minutes),
+                $asked['minutes'] !== null ? 'you asked for at most' : 'limit', self::hm($this->bike['minutes']));
+        }
+        if ($this->bike['km'] !== null && $km > $this->bike['km'] * 1.1) {
+            $problems[] = sprintf('%s km (%s mi) of riding in one day (you asked for at most %s km / %s mi): drop a stop or split the day',
+                round($km), round($km / 1.609344), round($this->bike['km']), round($this->bike['km'] / 1.609344));
+        }
+        if ($climb > $this->bike['climb_m'] * 1.1) {
+            $problems[] = sprintf('%s m (%s ft) of climbing in one day (%s %s m / %s ft): pick a flatter route or split the day',
+                number_format($climb), number_format(round($climb * 3.28084)), $asked['climb_m'] !== null ? 'you asked for at most' : 'limit',
+                number_format($this->bike['climb_m']), number_format(round($this->bike['climb_m'] * 3.28084)));
+        }
+    }
+
+    /** T-245: a Recreation.gov campground must still be listed; how to book is shown, free sites are not checked. */
+    private function checkRecCampground(string $key, array $stop): void
+    {
+        try {
+            $r = $this->sources->fresh()->campground((string) $stop['rec_id']);
+        } catch (Throwable $e) {
+            $this->add($key, $stop['name'], 'unverified', 'Recreation.gov could not be reached: '.$e->getMessage());
+
+            return;
+        }
+        if ($r['data'] === null) {
+            $this->add($key, $stop['name'], 'fail', 'No longer listed on Recreation.gov.', $r['url']);
+
+            return;
+        }
+        $this->add($key, $stop['name'], 'unverified', 'Listed on Recreation.gov. '.($r['data']['reservable']
+            ? 'Takes reservations: book on Recreation.gov before you go.'
+            : 'First-come, first-served: arrive early.').' Open dates and free sites are not checked.', $r['url']);
     }
 
     /** T-195: NPS campgrounds: closure alerts, and the reservation need shown to the traveler. */

@@ -45,6 +45,9 @@ class PlanBuilder
     - nearby_places {"lat","lon","kind","radius_km"?}: kind is one of: restaurant, fast_food, cafe, fuel, ev_charging, hotel, motel, campground, viewpoint, attraction, museum, supermarket, trailhead, geyser, waterfall, hot_spring, peak, beach.
       park_details already brings nearby viewpoints, attractions, trailheads, food, gas and lodging; ask nearby_places for anything else.
     - drive_time {"points": [{"lat","lon"}, ...]}: driving time between points, in order.
+    - bike_route {"points": [{"lat","lon"}, ...], "profile"?}: bike distance, riding time and climbing between points. Bike trips use it instead of drive_time.
+    - campgrounds {"lat","lon","radius_miles"?}: Recreation.gov campgrounds (parks, forests, lakes) near a point, and whether they take reservations.
+      For camping trips code already fetches them around each park in park_details.
     - weather {"lat","lon","start_date","end_date"}: forecast up to 15 days ahead, otherwise typical weather.
     If you already know a park code (e.g. zion, brca, arch, cany, care, grca, yose, acad, yell), call park_details directly.
 
@@ -57,12 +60,16 @@ class PlanBuilder
     private const COMPOSE = <<<'TXT'
     You write the day-by-day plan for a trip planner, using ONLY the DATA given (tool results with source ids S1, S2, ...).
     Rules:
-    - Every stop names a `ref` copied exactly from the DATA: a geocode ref (like "S1#0"), a park code (like "zion"), a things_to_do ref (a long id), a campground ref (like "camp:zion:0"), or a place ref from nearby places (like "N12345" or "W678").
+    - Every stop names a `ref` copied exactly from the DATA: a geocode ref (like "S1#0"), a park code (like "zion"), a things_to_do ref (a long id), a campground ref (like "camp:zion:0" or "rec:272266"), or a place ref from nearby places (like "N12345" or "W678").
       Never invent a place. Coordinates, links, drive times and weather are filled in by code from your refs: don't write them.
     - Follow the traveler's wishes: time per stop, hike difficulty, driving limits, food style, budget.
     - Keep the same lodging for all nights in one place unless the traveler asks to move; a day that stays in town starts at last night's lodging.
     - Car-free trips (no car, transit, on foot): keep each day's stops close together, a walk or one transit ride apart; code
       estimates walking and transit times between stops and labels them as estimates. City stops come from city_details places.
+    - Bike trips: every leg is ridden. Keep each day within the riding limit in the context (time, distance and climbing); pick stops
+      close together on the way, and end every day at lodging or a campground. Code works out bike routes with climbing
+      (OpenRouteService); don't add fuel stops or drive times.
+    - Camping trips: overnight stops are campgrounds from the DATA (camp: or rec: refs). Say in details whether it takes reservations.
     - Road trips: split long drives across days to stay under the driving limit, and before a long empty stretch (remote desert or
       mountain roads) add a fuel stop from nearby_places. Code warns the traveler about any stretch over 100 miles with no gas.
     - Never schedule a trail, road or area that an alert says is closed; put important alert cautions in tips, citing the park's source id.
@@ -75,7 +82,8 @@ class PlanBuilder
     - The plan is checked by code, which rejects: a different number of days than the traveler asked for ("weekend" = 2 days);
       a full day (not a long travel day at the start or end) with fewer than 2 hikes, viewpoints, sights or parks, so a day titled
       "Geysers" must include geyser stops; outdoor stops ending after sunset (in the weather DATA); any stop after 21:30; reaching the
-      overnight stop after 22:30; more driving in one day than the traveler's limit (8 hours when they give none); parks visited in a
+      overnight stop after 22:30; more driving in one day than the traveler's limit (8 hours when they give none); on bike trips, more riding or
+      climbing in one day than the limit (6 hours and 1,500 m / 4,900 ft when they give none); parks visited in a
       roundabout order (code compares it with the shortest order between the trip's start and end: visit them in route order); a wish in the request (walks, views, geysers, wildlife...) with
       no stop for it: walks need a hike stop, views a viewpoint stop, other wishes a thing to do whose name or details names it.
       Lodges, villages, stores and parking lots are not things to do. Too many places for the days? Drop places, and say so in scope_note.
@@ -122,7 +130,16 @@ class PlanBuilder
         $context = 'Today is '.now()->toDateString().'. Travelers: '.$travelers.'.'
             .($startDate ? " Trip starts on $startDate." : ' No start date given: pick a sensible season and say which in the summary.');
         // T-234: spell out the traveler's own driving limit, so the plan is written to it rather than fixed later.
-        $limits = RoadTrip::limits($request);
+        if (RoadTrip::bike($request)) {
+            // T-244: bike trip: say so, with the riding limit, instead of a driving limit.
+            $b = self::bikeLimitsFor($request);
+            $context .= ' Travel mode: bicycle ('.str_replace('cycling-', '', RoadTrip::bikeProfile($request)).' bike). Riding limit per day: at most '
+                .self::hm($b['minutes']).' of riding'.($b['km'] ? ', '.round($b['km']).' km ('.round($b['km'] / 1.609344).' mi)' : '')
+                .' and '.$b['climb_m'].' m ('.round($b['climb_m'] * 3.28084).' ft) of climbing.';
+            $limits = ['minutes' => null, 'miles' => null];
+        } else {
+            $limits = RoadTrip::limits($request);
+        }
         $context .= ($limits['minutes'] ? ' Driving limit: at most '.intdiv($limits['minutes'], 60).' h'.($limits['minutes'] % 60 ? ' '.($limits['minutes'] % 60).' min' : '').' per day.' : '')
             .($limits['miles'] ? " Driving limit: at most {$limits['miles']} miles per day." : '');
 
@@ -283,6 +300,14 @@ class PlanBuilder
                 $out[] = Digest::of($r['id'], 'nearby_places', $data, $in) + ['near' => $park['name']];
             }
         }
+        // T-245: camping trips get the Recreation.gov campgrounds around the park (inside and outside it).
+        if (RoadTrip::camping($this->request)) {
+            $in = ['lat' => round($park['lat'], 4), 'lon' => round($park['lon'], 4), 'radius_miles' => 30];
+            $r = $this->tools->call('campgrounds', $in);
+            if ($r['error'] === null && $r['data'] !== []) {
+                $out[] = Digest::of($r['id'], 'campgrounds', $r['data'], $in) + ['near' => $park['name']];
+            }
+        }
         $start = $this->startDate ?? $this->weatherStart;
         if ($start !== null) {
             $end = (new \DateTimeImmutable($start))->modify('+'.(min($this->days ?? 3, 16) - 1).' days')->format('Y-m-d');
@@ -325,7 +350,12 @@ class PlanBuilder
             }
 
             $onProgress && $onProgress('Adding drive times, weather and sources');
-            $msg['plan']['travel_mode'] = RoadTrip::carFree($this->request) ? 'car-free' : 'car';
+            $msg['plan']['travel_mode'] = RoadTrip::bike($this->request) ? 'bike' : (RoadTrip::carFree($this->request) ? 'car-free' : 'car');
+            if ($msg['plan']['travel_mode'] === 'bike') {
+                $msg['plan']['bike_profile'] = RoadTrip::bikeProfile($this->request);
+            } else {
+                unset($msg['plan']['bike_profile']);
+            }
             [$plan, $problems] = (new PlanEnricher($this->tools))->enrich($msg['plan'], $this->startDate);
             $problems = array_values(array_unique(array_merge($problems, PlanSchema::validate($plan, $this->tools->evidence))));
             if ($problems === []) {
@@ -374,6 +404,24 @@ class PlanBuilder
         return is_array($decoded) ? $decoded : null;
     }
 
+    /** T-244: the traveler's riding limits, with the defaults filled in. */
+    public static function bikeLimitsFor(string $request): array
+    {
+        $b = RoadTrip::bikeLimits($request);
+
+        return [
+            'minutes' => $b['minutes'] ?? (int) config('planner.bike_max_minutes_per_day', 360),
+            'km' => $b['km'],
+            'climb_m' => $b['climb_m'] ?? (int) config('planner.bike_max_climb_m_per_day', 1500),
+            'asked' => $b,
+        ];
+    }
+
+    private static function hm(int $min): string
+    {
+        return intdiv($min, 60).' h'.($min % 60 ? ' '.($min % 60).' min' : '');
+    }
+
     private static function json(mixed $v): string
     {
         return json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -387,6 +435,8 @@ class PlanBuilder
             'park_details' => 'Reading park data and alerts for '.($in['park_code'] ?? ''),
             'city_details' => 'Finding '.($in['query'] ?? 'the city'),
             'drive_time' => 'Calculating drive times',
+            'bike_route' => 'Calculating bike routes and climbing',
+            'campgrounds' => 'Finding campgrounds',
             'weather' => 'Checking weather',
             'nearby_places' => 'Finding '.str_replace('_', ' ', $in['kind'] ?? 'places').' nearby',
             default => 'Working',
