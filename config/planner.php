@@ -89,5 +89,5 @@ return [
     // Read secrets from the devbox vault (firecontrol.ai_providers, peer auth) when env is empty.
     'vault_enabled' => (bool) env('VAULT_DB_ENABLED', false),
 
-    'user_agent' => 'trip-planner-prototype/0.1',
+    'user_agent' => 'Waypassed/1.0',
 ];

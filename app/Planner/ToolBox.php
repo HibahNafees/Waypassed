@@ -21,6 +21,11 @@ class ToolBox
         $this->evidence = $evidence;
     }
 
+    public function sources(): Sources
+    {
+        return $this->sources;
+    }
+
     public static function definitions(): array
     {
         $point = ['type' => 'object', 'properties' => ['lat' => ['type' => 'number'], 'lon' => ['type' => 'number']], 'required' => ['lat', 'lon']];

@@ -295,6 +295,41 @@ class Sources
         return ['url' => 'https://www.openstreetmap.org/#map=8/'.round($pts[intdiv(count($pts), 2)][1], 3).'/'.round($pts[intdiv(count($pts), 2)][0], 3), 'data' => $data];
     }
 
+    /**
+     * A park's outline from the NPS boundary data: a list of polygons, each a list of rings of [lon, lat] (T-235).
+     * Empty when the NPS has no boundary for the code.
+     */
+    public function parkBoundary(string $parkCode): array
+    {
+        $parkCode = strtolower($parkCode);
+        $json = $this->remember("nps:boundary:$parkCode", 86400 * 30, fn () => $this->nps('/mapdata/parkboundaries/'.$parkCode, []));
+        $polys = [];
+        foreach ($json['features'] ?? [] as $f) {
+            $g = $f['geometry'] ?? null;
+            if (($g['type'] ?? '') === 'Polygon') {
+                $polys[] = $g['coordinates'];
+            } elseif (($g['type'] ?? '') === 'MultiPolygon') {
+                array_push($polys, ...$g['coordinates']);
+            }
+        }
+
+        return $polys;
+    }
+
+    /** The town or county around a point, for naming an unnamed place ("near Salina"); null if unknown. */
+    public function townNear(float $lat, float $lon): ?string
+    {
+        $params = ['lat' => round($lat, 3), 'lon' => round($lon, 3), 'format' => 'jsonv2', 'zoom' => 10];
+        try {
+            $r = $this->remember('rev:'.md5(json_encode($params)), 86400 * 30, fn () => $this->nominatim('/reverse', $params));
+        } catch (\Throwable) {
+            return null;
+        }
+        $a = $r['address'] ?? [];
+
+        return $a['city'] ?? $a['town'] ?? $a['village'] ?? $a['hamlet'] ?? $a['county'] ?? null;
+    }
+
     /** A park's full name ("Zion National Park"), from the same NPS record park_details uses; null if unknown. */
     public function parkName(string $parkCode): ?string
     {

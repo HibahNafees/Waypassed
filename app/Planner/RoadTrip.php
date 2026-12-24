@@ -147,6 +147,44 @@ class RoadTrip
         return $sum;
     }
 
+    /**
+     * Inside any of the polygons ([[ring of [lon, lat]], ...]), or within $slackKm of a boundary vertex.
+     * Holes are ignored: a point in a park's inholding still counts as in the park.
+     */
+    public static function inArea(float $lat, float $lon, array $polygons, float $slackKm = 3.0): bool
+    {
+        foreach ($polygons as $rings) {
+            $ring = $rings[0] ?? [];
+            $inside = false;
+            for ($i = 0, $j = count($ring) - 1; $i < count($ring); $j = $i++) {
+                [$xi, $yi] = $ring[$i];
+                [$xj, $yj] = $ring[$j];
+                if (($yi > $lat) !== ($yj > $lat) && $lon < ($xj - $xi) * ($lat - $yi) / (($yj - $yi) ?: 1e-12) + $xi) {
+                    $inside = ! $inside;
+                }
+            }
+            if ($inside) {
+                return true;
+            }
+            foreach ($ring as [$x, $y]) {
+                if (Sources::km($lat, $lon, $y, $x) <= $slackKm) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A drive far longer than the straight-line distance suggests: the stop is probably a same-named place off
+     * on back roads, not the one meant (T-235: a "Canyon Overlook" on a BLM dirt road, 2 h 21 min from Springdale).
+     */
+    public static function isDetour(float $crowKm, int $minutes): bool
+    {
+        return $minutes >= 45 && $minutes > $crowKm * 2.5 + 30;
+    }
+
     /** @return \Generator<list<int>> */
     private static function permutations(array $items): \Generator
     {

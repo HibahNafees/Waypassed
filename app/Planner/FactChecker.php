@@ -284,6 +284,15 @@ class FactChecker
         $sunset = isset($sun['sunset']) ? self::minutes($sun['sunset']) : null;
 
         foreach ($stops as $i => $s) {
+            // T-235: an OSM thing to do reached by a huge detour is most likely a same-named place on back roads.
+            if ($i > 0 && isset($legs[$i - 1]) && ! empty($s['osm_ref']) && in_array($s['kind'], self::ACTIVITY, true)) {
+                $prev = $stops[$i - 1];
+                $crow = Sources::km((float) $prev['lat'], (float) $prev['lon'], (float) $s['lat'], (float) $s['lon']);
+                if (RoadTrip::isDetour($crow, (int) $legs[$i - 1]['minutes'])) {
+                    $problems[] = sprintf('%s is %s mi from %s as the crow flies but %s by road: it is probably a different place with the same name, on back roads. Use a stop on the park\'s main roads (a things_to_do ref) instead',
+                        $s['name'], round($crow / 1.609), $prev['name'], self::hm((int) $legs[$i - 1]['minutes']));
+                }
+            }
             $arrive = isset($s['arrive']) ? self::minutes($s['arrive']) : null;
             if ($arrive === null) {
                 continue;
@@ -542,6 +551,9 @@ class FactChecker
         } else {
             $parts = array_map(function ($gap) {
                 $f = $gap['last_fuel'];
+                if ($f !== null && $f['name'] === 'Gas station' && ! $f['place']) {
+                    $f['place'] = $this->sources->townNear($f['lat'], $f['lon']) ? 'near '.$this->sources->townNear($f['lat'], $f['lon']) : null;
+                }
                 $at = $f === null ? null : ($f['name'] !== 'Gas station' ? $f['name'] : 'the last gas station').($f['place'] ? ', '.$f['place'] : '')
                     .($f['name'] === 'Gas station' && ! $f['place'] ? ' before mile '.round($gap['from_mile']) : '');
 

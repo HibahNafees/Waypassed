@@ -221,11 +221,23 @@ class PlanBuilder
                 $kinds[] = [$kind, 50];
             }
         }
+        // T-235: the wide search finds same-named places far outside the park (another "Canyon Overlook" on a dirt
+        // road); things to do are kept only when they are inside the park's NPS boundary (or within 3 km of it).
+        $boundary = [];
+        try {
+            $boundary = $this->tools->sources()->parkBoundary($park['park_code']);
+        } catch (\Throwable) {
+            // no boundary: keep everything, the detour check still catches far-off picks
+        }
         foreach (array_unique($kinds, SORT_REGULAR) as [$kind, $km]) {
             $in = ['lat' => round($park['lat'], 4), 'lon' => round($park['lon'], 4), 'kind' => $kind, 'radius_km' => $km];
             $r = $this->tools->call('nearby_places', $in);
-            if ($r['error'] === null && $r['data'] !== []) {
-                $out[] = Digest::of($r['id'], 'nearby_places', $r['data'], $in) + ['near' => $park['name']];
+            $data = $r['data'] ?? [];
+            if ($boundary !== [] && in_array($kind, Sources::ACTIVITY_KINDS, true) && is_array($data)) {
+                $data = array_values(array_filter($data, fn ($p) => isset($p['lat'], $p['lon']) && RoadTrip::inArea($p['lat'], $p['lon'], $boundary)));
+            }
+            if ($r['error'] === null && $data !== []) {
+                $out[] = Digest::of($r['id'], 'nearby_places', $data, $in) + ['near' => $park['name']];
             }
         }
         $start = $this->startDate ?? $this->weatherStart;

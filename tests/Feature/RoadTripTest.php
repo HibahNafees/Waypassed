@@ -70,6 +70,22 @@ class RoadTripTest extends TestCase
         $this->assertEquals(80.0, RoadTrip::pathCost($cost, [0, 1, 2, 3, 4]));
     }
 
+    public function test_in_area_uses_the_boundary_with_a_little_slack(): void
+    {
+        $square = [[[[-113.1, 37.1], [-112.9, 37.1], [-112.9, 37.3], [-113.1, 37.3], [-113.1, 37.1]]]];
+        $this->assertTrue(RoadTrip::inArea(37.2, -113.0, $square));         // inside
+        $this->assertTrue(RoadTrip::inArea(37.31, -113.1, $square));        // 1 km past a corner
+        $this->assertFalse(RoadTrip::inArea(37.174, -112.8135, $square));   // the far-off "Canyon Overlook"
+    }
+
+    public function test_detours_are_long_drives_for_short_crow_distances(): void
+    {
+        $this->assertTrue(RoadTrip::isDetour(17.0, 141));  // Springdale to the BLM "Canyon Overlook"
+        $this->assertFalse(RoadTrip::isDetour(10.0, 19));  // up Zion Canyon
+        $this->assertFalse(RoadTrip::isDetour(200.0, 180)); // a long highway day
+        $this->assertFalse(RoadTrip::isDetour(5.0, 40));   // short, even if slow
+    }
+
     // ------------------------------------------------------------ through the fact checker
 
     private array $legMinutes = [];
@@ -164,6 +180,19 @@ class RoadTripTest extends TestCase
         $this->assertSame('fail', $items['trip.order']['status']);
         $this->assertStringContainsString('Zion National Park → Bryce Canyon National Park → Arches National Park', $items['trip.order']['reason']);
         $this->assertContains('Park order: '.$items['trip.order']['reason'], FactChecker::failures(['items' => $items]));
+    }
+
+    public function test_far_off_same_named_place_fails_timing_as_a_detour(): void
+    {
+        $this->legMinutes = [141];
+        $cafe = self::stop('Oscars Cafe', 'restaurant', null, '12:00');
+        $cafe['lat'] = 37.1891; $cafe['lon'] = -113.0003;
+        $overlook = self::stop('Canyon Overlook', 'viewpoint');
+        $overlook['lat'] = 37.1740; $overlook['lon'] = -112.8135; $overlook['osm_ref'] = 'N9213075384';
+        $items = (new FactChecker(new Sources))->check(['days' => [['stops' => [$cafe, $overlook]]]])['items'];
+
+        $this->assertSame('fail', $items['d0.timing']['status']);
+        $this->assertStringContainsString('Canyon Overlook is 10 mi from Oscars Cafe as the crow flies but 2 h 21 min by road', $items['d0.timing']['reason']);
     }
 
     public function test_efficient_park_order_passes(): void
