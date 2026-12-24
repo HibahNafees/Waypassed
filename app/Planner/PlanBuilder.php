@@ -125,6 +125,9 @@ class PlanBuilder
 
         $onProgress && $onProgress('Writing the plan');
         $data = array_map(fn ($id, $e) => Digest::of($id, $e['tool'], $e['data'], $e['input'], $this->tripYears()), array_keys($this->tools->evidence), $this->tools->evidence);
+        if ($this->startDate === null && $this->weatherStart !== null) {
+            $context .= ' Season used for the weather DATA: '.(new \DateTimeImmutable($this->weatherStart))->format('F Y').'. If the summary names a month, use this one and this year.';
+        }
         $this->compose = [['role' => 'user', 'content' => "$context\n\nTrip request:\n$request\n\nDATA:\n".self::json($data)]];
 
         return $this->composeUntilAccepted($onProgress);
@@ -162,8 +165,13 @@ class PlanBuilder
             if (is_array($msg['trip'] ?? null)) {
                 $this->days ??= isset($msg['trip']['days']) && is_numeric($msg['trip']['days']) ? max(1, min(16, (int) $msg['trip']['days'])) : null;
                 $d = $msg['trip']['start_date'] ?? null;
-                if ($this->startDate === null && is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d >= now()->toDateString()) {
-                    $this->weatherStart ??= $d;
+                if ($this->startDate === null && is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                    // T-237: a season in the past ("May 2026" asked in December 2026) moves to its next occurrence.
+                    $when = new \DateTimeImmutable($d);
+                    for ($i = 0; $i < 3 && $when->format('Y-m-d') < now()->toDateString(); $i++) {
+                        $when = $when->modify('+1 year');
+                    }
+                    $this->weatherStart ??= $when->format('Y-m-d');
                 }
             }
             $calls = is_array($msg['calls'] ?? null) ? array_values($msg['calls']) : [];
