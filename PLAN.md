@@ -1,7 +1,16 @@
-# PLAN — Trip Planner (Product A)
+# PLAN — Waypassed (trip planner, Product A)
 
-Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox) (Product A).
+Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox, kept local) (Product A).
 Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
+
+## Status (2026-12-24)
+- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `a44bab1` (T-242). 66/66 tests pass.
+  Domain **waypassed.site** chosen; not bought yet (owner buys it later, ~$12/yr).
+- **Phases:** 1 done · 2 done except two owner items · 3 two of four done · 4 and 5 not started.
+- **Open tickets:** none.
+- **Owner page:** https://waypassed.66-135-1-187.sslip.io/admin (Basic auth, user `admin`, password in vault row
+  `waypassed-admin`, copied to the live `.env` as `ADMIN_PASSWORD`). Paid AI spend, plans this month, latest 25 plans.
+  Budget figures appear nowhere on public pages (T-240).
 
 ## Decisions
 - **Stack:** Laravel 13 + PHP 8.3, SQLite locally (TiDB/MySQL later), database queue.
@@ -26,8 +35,16 @@ Goal: one request in, one fact-checked plan out, with map downloads. Phases belo
 - **Data sources (all free):** NPS API (parks, hikes, alerts, fees, campgrounds), OSRM public server
   (drive times + route lines), Open-Meteo (forecast ≤15 days, else same dates last year as "typical"),
   Nominatim/OpenStreetMap (geocoding, restaurants, gas, lodging, opening hours).
-  Overpass was unreachable from devbox on 2026-12-07, so places use Nominatim: `amenity=` for food/fuel,
-  `q=[tourism=motel]`-style phrases for lodging, sights and shops (T-189).
+  Places use Nominatim: `amenity=` for food/fuel, `q=[tourism=motel]`-style phrases for lodging, sights and shops (T-189).
+  Overpass (unreachable on 2026-12-07, working since) is used only for gas stations along a route (T-234): box
+  queries, 3 public servers, retries. NPS park boundaries keep "things to do" inside the park (T-235).
+  OSRM table API orders parks (T-234). Nominatim reverse names the town of an unnamed gas station.
+- **Design (owner, 2026-12-23):** dark cinematic, full-screen hero clips that crossfade every 6 s with 5 dots and
+  ripple under the cursor (still when the cursor is still), sunset accent (pink #ff5f6d → orange #ff8a4c → gold
+  #ffc35c), logo = a W drawn as a trail with a waypoint pin and a sparkle. Nothing tilted. Script/icon URLs carry a
+  content hash so a deploy never mixes old JS with a new page (T-230).
+- **Deploys (owner, 2026-12-23):** commit + push → `pending_review` ticket with a deploy plan → owner runs
+  `pm approve T-n` → the travel-site agent runs the plan, verifies, closes the ticket and tells master.
 
 ## How a plan is made (T-188, 2026-12-08)
 1. **Research** (`PlanBuilder`, 1-3 model calls, short prompt): the model asks for data in batches over a JSON
@@ -64,33 +81,52 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
   - Free Gemini 3.5 Flash quota is ~20 requests/day (~3 plans); then Flash-Lite answers (also free).
 - [x] NPS key in the vault (slug `nps`), verified 2026-12-08: 1,000 requests/hour
 
-**Phase 2 — free public beta**
+**Phase 2 — free public beta** (done except the two owner items below)
 - [x] Print / Save as PDF (print stylesheet), shareable plan link (already per-trip URL)
 - [x] "Book it" links (lodging, flights, cars), affiliate-ready via Travelpayouts env ids (`config/booking.php`)
 - [x] How it works / safety / affiliate disclosure page, privacy page, site footer
 - [x] Per-visitor limits: 3 plans/hour, 5/day per IP (on top of the $2/month and $0.15/plan caps)
-- [ ] Owner: join Travelpayouts (free), set TRAVELPAYOUTS_MARKER + program ids
-- [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public; Waypassed is the product name, 2026-12-23)
-- [x] Deployed on devbox: https://waypassed.66-135-1-187.sslip.io (T-191, T-198). Live end-to-end test passed
-      2026-12-08 ($0). Updates: commit+push, pending_review ticket, `pm approve`, then the travel-site agent deploys (owner asked, 2026-12-23) and tells master; composer runs as the
-      owner with --no-scripts (vendor/ is owner-owned), then package:discover + caches as www-data;
-      `sudo systemctl restart waypassed-queue` after each deploy. Script/icon URLs carry a content hash (T-230), so browsers never mix old JS with a new page.
-- [x] Product name: Waypassed. [ ] Domain (optional, ~$12/yr; free sslip.io host until then)
+- [x] GitHub repo: https://github.com/HibahNafees/Waypassed (public). Product name: **Waypassed** (2026-12-23)
+- [x] Deployed on devbox (T-191, T-198); live end-to-end tests pass. Process: see Decisions → Deploys.
+      composer runs as the owner with --no-scripts (vendor/ is owner-owned), then package:discover + caches as
+      www-data; `sudo systemctl restart waypassed-queue` after each deploy.
+- [x] Redesign (T-219 … T-232): dark cinematic hero, crossfading clips (T-229/T-230), logo + favicon (T-225),
+      sunset colors (T-232), accessible letter-tile headings (T-243)
+- [x] Owner-only /admin page; budget removed from public pages (T-240)
+- [ ] **Owner:** join Travelpayouts (free), then set TRAVELPAYOUTS_MARKER + program ids (vault row, copied to .env)
+- [ ] **Owner:** buy **waypassed.site** (~$12/yr, later). Then: DNS A record → 66.135.1.187, nginx server_name,
+      `certbot --nginx -d waypassed.site -d www.waypassed.site`, APP_URL, keep the sslip.io host redirecting to it.
 
-**Phase 3 — more trip types** (free data only)
-- [x] Road-trip mode (T-234): the traveler's own daily limit ("max 4 hours of driving a day", "250 miles a day") is read
-      from the request, told to the model and enforced per day; each day over 60 mi gets the gas stations along its route
-      (OSM via Overpass, box queries, 3 public servers with retries) and any stretch over 100 mi with no gas is shown as
-      "fill up at X"; with 2+ parks the order is compared with the shortest (OSRM table) and a clearly longer one is sent back.
-- Camping: Recreation.gov RIDB (free key) for campsites and booking windows
-- Bike mode: OpenRouteService (free key) bike profile + elevation, GPX per day
-- [x] City trips (T-238): `city_details` gathers a city's sights, museums, viewpoints, food, cafes, hotels and weather (OSM);
-      geocoded hotels/restaurants keep their OSM ref and get the same checks; "no car"/transit/on-foot requests are car-free:
-      walk (<=2 km) and transit estimates between stops, labeled as estimates, no drive limit or gas checks. Live-tested on
-      "3 days in Chicago... no car" (local, free AI): 0 failed checks. Not yet: real transit timetables (no free US-wide source).
+**Phase 3 — more trip types** (free data only; 2 of 4 done)
+- [x] Road-trip mode (T-234, T-235): the traveler's own daily limit ("max 4 hours of driving a day", "250 miles a
+      day") is read from the request, told to the model and enforced per day; each day over 60 mi gets the gas
+      stations along its route and any stretch over 100 mi with no gas is shown as "fill up at X"; with 2+ parks the
+      order is compared with the shortest (OSRM table) and a clearly longer one is sent back. Things to do around a
+      park are kept inside its NPS boundary, and a detour check rejects same-named places on back roads.
+      Live test 2026-12-24 (Arches/Zion/Bryce, max 5 h/day): 0 failed checks, $0.
+- [x] City trips (T-238): `city_details` gathers a city's sights, museums, viewpoints, food, cafes, hotels and
+      weather (OSM); geocoded hotels/restaurants keep their OSM ref and get the same checks; "no car" / transit /
+      on-foot requests are car-free: walk (<=2 km) and transit estimates between stops, labeled as estimates, no
+      drive limit or gas checks. Live test 2026-12-24 (San Francisco weekend without a car): 0 failed checks, $0.
+      Not included: real transit timetables (no free US-wide source).
+- [ ] Camping: Recreation.gov RIDB for campsites and booking windows. **Blocked on the owner:** free RIDB key
+      (ridb.recreation.gov → sign up → API key), stored as vault row `ridb` (auth.api_key).
+- [ ] Bike mode: OpenRouteService bike profile + elevation, GPX per day. **Blocked on the owner:** free ORS key
+      (openrouteservice.org → sign up → token), stored as vault row `openrouteservice` (auth.api_key).
+- Also fixed on the way: past seasons move to next year (T-237); "skip if short" shows names, not map ids.
 
-**Phase 4 — only when someone would pay** (then AI budget $10-20/month, owner decision)
+**Phase 4 — only when someone would pay** (not started; owner decision, AI budget then $10-20/month)
 - Accounts + saved trips, traveler profiles (passport country + expiry only) and visa checks (Travel Buddy free tier)
 - Pro tier ($5/month): Stripe, unlimited plans, price-drop alerts, re-check a week before departure
 
 **Phase 5 — booking platform for tour operators** (Product B, summer 2027)
+- Not started.
+
+## Next steps (in order)
+1. **Owner, free, ~5 min each:** get the RIDB key and/or the ORS key and add them to the vault (rows `ridb`,
+   `openrouteservice`). Then build camping (Phase 3) and/or bike mode, each with a live test before it ships.
+2. **Owner, free:** join Travelpayouts so "Book it" links earn commission; give the marker id (vault, then `.env`).
+3. **Owner, later (~$12/yr):** buy waypassed.site; then the agent sets up DNS, nginx, HTTPS and APP_URL (see Phase 2).
+4. **Watch:** the free Gemini 3.5 Flash quota (~20 requests/day) runs out after ~3 plans, then Flash-Lite answers.
+   Paid Fire spend this month: see /admin (cap $2.00).
+5. **Phase 4** only when real users would pay (owner decision: raises the AI budget to $10-20/month).
