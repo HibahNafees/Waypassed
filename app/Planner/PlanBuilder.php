@@ -75,6 +75,8 @@ class PlanBuilder
     - Never schedule a trail, road or area that an alert says is closed; put important alert cautions in tips, citing the park's source id.
     - Each day: start point first, then stops in visiting order, then the overnight stop (lodging or campground). Day 1 starts at the trip's start point.
     - `arrive` is the planned time (HH:MM); for the first stop it is the departure time. Code moves times later if the drive needs it.
+    - Stargazing and night-sky stops happen after dark: the last stop before the overnight stop, never in daytime. They are the exception to the
+      sunset and late-stop rules below (start by 23:30, overnight stop by 00:30).
     - Give `minutes` for each stop. Food and lodging: where useful, give a "cheapest" and a "popular" pick.
     - Flights, hotel prices, rental cars, permits you can't confirm from the DATA: list them in `unverified` and mention them in `scope_note`. Never state such facts as true.
     - Budget lines: basis "sourced" only when the price is in the DATA (cite its source id, e.g. a park fee); otherwise basis "estimate".

@@ -562,6 +562,7 @@ class Sources
     {
         $start = new \DateTimeImmutable($startDate);
         $end = new \DateTimeImmutable($endDate);
+        $tripStart = $start;
         $today = new \DateTimeImmutable('today');
         $forecast = $end <= $today->modify('+15 days') && $start >= $today;
         if (! $forecast) {
@@ -585,6 +586,13 @@ class Sources
         $d = $json['daily'];
         $days = [];
         foreach ($d['time'] as $i => $date) {
+            // T-250: Open-Meteo writes every date in today's UTC offset, so summer times asked for in winter are an hour early.
+            // Shift them to the clock in force on the trip's own date.
+            $shift = 0;
+            if (isset($json['timezone'], $json['utc_offset_seconds'])) {
+                $noon = new \DateTimeImmutable($tripStart->modify("+$i days")->format('Y-m-d').' 12:00', new \DateTimeZone($json['timezone']));
+                $shift = $noon->getOffset() - (int) $json['utc_offset_seconds'];
+            }
             $days[] = array_filter([
                 'date' => $date,
                 'high_f' => $d['temperature_2m_max'][$i] ?? null,
@@ -593,8 +601,8 @@ class Sources
                 'precip_in' => $d['precipitation_sum'][$i] ?? null,
                 'max_wind_mph' => $d['wind_speed_10m_max'][$i] ?? null,
                 'conditions' => self::WMO[$d['weather_code'][$i] ?? -1] ?? null,
-                'sunrise' => substr($d['sunrise'][$i] ?? '', 11),
-                'sunset' => substr($d['sunset'][$i] ?? '', 11),
+                'sunrise' => self::shiftClock($d['sunrise'][$i] ?? null, $shift),
+                'sunset' => self::shiftClock($d['sunset'][$i] ?? null, $shift),
             ], fn ($v) => $v !== null && $v !== '');
         }
 
@@ -603,6 +611,12 @@ class Sources
             'timezone' => $json['timezone'] ?? null,
             'days' => $days,
         ]];
+    }
+
+    /** "2026-05-12T19:31" moved by some seconds, as "20:31"; null when there is no time (polar day or night). */
+    private static function shiftClock(?string $iso, int $seconds): ?string
+    {
+        return $iso !== null && strlen($iso) >= 16 ? (new \DateTimeImmutable($iso, new \DateTimeZone('UTC')))->modify("$seconds seconds")->format('H:i') : null;
     }
 
     private const WMO = [0 => 'clear', 1 => 'mostly clear', 2 => 'partly cloudy', 3 => 'overcast', 45 => 'fog', 48 => 'fog',

@@ -309,10 +309,20 @@ class FactChecker
         ), $route['url']);
     }
 
+    /** T-248: stargazing and night-sky stops, by name. A "Dark Sky Park" is a whole park, not a night activity. */
+    public static function isNight(array $stop): bool
+    {
+        return in_array($stop['kind'] ?? '', ['park', 'hike', 'viewpoint', 'sight', 'other'], true)
+            && preg_match('/\b(star[- ]?gaz\w*|star part(?:y|ies)|night[- ]sk(?:y|ies)|milky way|dark[- ]sk(?:y|ies)(?! (?:park|reserve|sanctuary|place|community)))\b/i', (string) ($stop['name'] ?? '')) === 1;
+    }
+
     private function checkTiming(int $di, string $label, array $stops, ?array $legs, ?array $sun): void
     {
         $problems = [];
         $sunset = isset($sun['sunset']) ? self::minutes($sun['sunset']) : null;
+        $sunrise = isset($sun['sunrise']) ? self::minutes($sun['sunrise']) : null;
+        // T-248: an evening of stargazing may end later than other days: stop by 23:30, in bed by 00:30.
+        $starNight = collect($stops)->contains(fn ($s) => self::isNight($s) && isset($s['arrive']) && self::minutes($s['arrive']) >= 17 * 60);
 
         foreach ($stops as $i => $s) {
             // T-235: an OSM thing to do reached by a huge detour is most likely a same-named place on back roads.
@@ -332,22 +342,32 @@ class FactChecker
             $next = $stops[$i + 1] ?? null;
             if ($next && isset($next['arrive'], $legs[$i])) {
                 $needed = $leave + $legs[$i]['minutes'];
-                if ($needed > self::minutes($next['arrive']) + 10) {
+                $nextAt = self::minutes($next['arrive']);
+                $nextAt += $nextAt < 4 * 60 && $arrive >= 12 * 60 ? 24 * 60 : 0; // past midnight
+                if ($needed > $nextAt + 10) {
                     $problems[] = sprintf('can\'t reach %s by %s (leaving %s at %s plus %s %s = %s)',
                         $next['name'], $next['arrive'], $s['name'], self::clock($leave), self::hm($legs[$i]['minutes']),
                         ['bike' => 'ride', 'car-free' => 'walk or ride'][$this->mode] ?? 'drive', self::clock($needed));
                 }
             }
-            if ($sunset !== null && in_array($s['kind'], self::OUTDOOR, true) && $leave > $sunset) {
+            $night = self::isNight($s);
+            if ($night) {
+                // T-248: 30 minutes after sunset at the earliest, or before sunrise.
+                $dark = $sunset !== null ? $sunset + 30 : 17 * 60;
+                if ($arrive >= 4 * 60 && $arrive < $dark && $leave > ($sunrise ?? 6 * 60)) {
+                    $problems[] = sprintf('%s at %s is in daylight: it needs the dark, so make it the last stop of the day%s',
+                        $s['name'], $s['arrive'], $sunset !== null ? ', after '.self::clock($dark) : '');
+                }
+            } elseif ($sunset !== null && in_array($s['kind'], self::OUTDOOR, true) && $leave > $sunset) {
                 $problems[] = sprintf('%s ends at %s, after sunset (%s)', $s['name'], self::clock($leave), $sun['sunset']);
             }
             // T-194: no 23:00 dinners or after-midnight check-ins. Times past midnight count as late too.
             $late = $i > 0 && $arrive < 4 * 60 ? $arrive + 24 * 60 : $arrive;
             if (in_array($s['kind'], ['lodging', 'campground'], true)) {
-                if ($late > 22 * 60 + 30) {
+                if ($late > ($starNight ? 24 * 60 + 30 : 22 * 60 + 30)) {
                     $problems[] = sprintf('arrives at %s at %s: the day is too long, drop or move a stop', $s['name'], $s['arrive']);
                 }
-            } elseif ($i > 0 && $s['kind'] !== 'other' && $late > 21 * 60 + 30) {
+            } elseif ($i > 0 && ($s['kind'] !== 'other' || $night) && $late > ($night ? 23 * 60 + 30 : 21 * 60 + 30)) {
                 $problems[] = sprintf('%s at %s is too late in the day', $s['name'], $s['arrive']);
             }
         }

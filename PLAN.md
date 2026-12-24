@@ -4,11 +4,10 @@ Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox, kept local) (Product
 Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
 
 ## Status (2026-12-24)
-- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `a44bab1` (T-242). 79/79 tests pass on main.
+- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `8af8652` (T-249). 84/84 tests pass on main.
   Domain **waypassed.site** chosen; not bought yet (owner buys it later, ~$12/yr).
 - **Phases:** 1 done · 2 done except two owner items · 3 done · 4 and 5 not started.
-- **Open tickets:** T-244 to T-247 are on main, waiting for the deploy.
-  T-248: stargazing can be scheduled in the afternoon (not started).
+- **Open tickets:** T-248 and T-250 are fixed on main, waiting for the deploy.
 - **Owner page:** https://waypassed.66-135-1-187.sslip.io/admin (Basic auth, user `admin`, password in vault row
   `waypassed-admin`, copied to the live `.env` as `ADMIN_PASSWORD`). Paid AI spend, plans this month, latest 25 plans.
   Budget figures appear nowhere on public pages (T-240).
@@ -119,6 +118,8 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
       Climbing is measured on a smoothed height profile, not ORS's own ascent, which is far too high (T-247).
       Live test 2026-12-24 (3-day Zion bike + camping, max 40 mi and 2,000 ft a day): 0 failed checks, $0.
 - Plan page no longer crashes on a day without a drive check (T-246).
+- Stargazing and night-sky stops go after dark, last before the overnight stop; daylight ones fail the check (T-248).
+- Sunrise/sunset use the clock of the trip's own date; Open-Meteo answers in today's UTC offset (T-250).
 - Also fixed on the way: past seasons move to next year (T-237); "skip if short" shows names, not map ids.
 
 **Phase 4 — only when someone would pay** (not started; owner decision, AI budget then $10-20/month)
@@ -129,7 +130,7 @@ Offline run with a scripted model: 3 model calls, largest prompt ~12k chars; est
 - Not started.
 
 ## Next steps (in order)
-1. **Owner:** approve the bike + camping deploy (`pm approve`, see the open run ticket); the agent then deploys it.
+1. **Owner:** approve the stargazing + sunset deploy (`pm approve`, see the open run ticket); the agent then deploys it.
 2. **Owner, free:** join Travelpayouts so "Book it" links earn commission; give the marker id (vault, then `.env`).
 3. **Owner, later (~$12/yr):** buy waypassed.site; then the agent sets up DNS, nginx, HTTPS and APP_URL (see Phase 2).
 4. **Watch:** the free Gemini 3.5 Flash quota (~20 requests/day) runs out after ~3 plans, then Flash-Lite answers.

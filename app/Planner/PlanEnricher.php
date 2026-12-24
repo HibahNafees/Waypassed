@@ -35,6 +35,7 @@ class PlanEnricher
                 $this->resolveStop($stop, "$label stop ".($si + 1).' ('.($stop['name'] ?? '?').')');
             }
             unset($stop);
+            $day['stops'] = self::nightLast($day['stops']);
 
             if ($startDate !== null) {
                 $day['date'] = (new \DateTimeImmutable($startDate))->modify('+'.$di.' days')->format('Y-m-d');
@@ -87,7 +88,7 @@ class PlanEnricher
                 }
             }
 
-            $this->schedule($day['stops'], $legs);
+            $this->schedule($day['stops'], $legs, self::toMinutes($day['weather']['sunset'] ?? null));
 
             // T-238: "skip if short" sometimes lists refs (N13656590196): show the place's name instead.
             if (is_array($day['skip_if_short'] ?? null)) {
@@ -229,13 +230,34 @@ class PlanEnricher
         return null;
     }
 
+    /**
+     * T-248: stargazing needs the dark: the last thing of the day, right before the overnight stop (or the way home).
+     * One planned before 6:00 is a pre-dawn stop and stays where it is.
+     */
+    private static function nightLast(array $stops): array
+    {
+        $isNight = fn ($s) => FactChecker::isNight($s) && (self::toMinutes($s['arrive'] ?? null) ?? 720) >= 6 * 60;
+        $night = array_values(array_filter($stops, $isNight));
+        if ($night === []) {
+            return $stops;
+        }
+        $rest = array_values(array_filter($stops, fn ($s) => ! $isNight($s)));
+        $end = count($rest) > 1 && in_array($rest[count($rest) - 1]['kind'], ['lodging', 'campground', 'start', 'airport'], true) ? [array_pop($rest)] : [];
+
+        return array_merge($rest, $night, $end);
+    }
+
     /** Fill missing durations and arrival times; never let a stop start before the drive allows (OSRM + 10%, 5-min steps). */
-    private function schedule(array &$stops, ?array $legs): void
+    private function schedule(array &$stops, ?array $legs, ?int $sunset = null): void
     {
         $prevLeave = null;
         foreach ($stops as $i => &$s) {
             $s['minutes'] = isset($s['minutes']) && is_numeric($s['minutes']) ? max(0, (int) $s['minutes']) : self::DEFAULT_MINUTES[$s['kind']];
             $wanted = self::toMinutes($s['arrive'] ?? null);
+            if ($i > 0 && FactChecker::isNight($s) && ($wanted ?? 720) >= 6 * 60) {
+                // T-248: dark enough about 45 minutes after sunset; 20:30 when the date, so the sunset, is unknown.
+                $wanted = max($wanted ?? 0, $sunset !== null ? (int) (ceil(($sunset + 45) / 5) * 5) : 20 * 60 + 30);
+            }
             if ($prevLeave === null) {
                 $arrive = $wanted ?? 8 * 60;
             } else {
