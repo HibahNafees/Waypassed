@@ -4,10 +4,10 @@ Product plan: `~/travel-site/docs/PRODUCT-PLAN.md` (devbox, kept local) (Product
 Goal: one request in, one fact-checked plan out, with map downloads. Phases below.
 
 ## Status (2026-12-24)
-- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `63cbd71` (T-251). 85/85 tests pass on main.
+- **Live:** https://waypassed.66-135-1-187.sslip.io at commit `10ec3c5` (T-254). 85/85 tests pass on main.
   Domain **waypassed.site** chosen; not bought yet (owner buys it later, ~$12/yr).
 - **Phases:** 1 done · 2 done except two owner items · 3 done · 4 and 5 not started.
-- **Open tickets:** T-252 (planning page no longer reloads itself) and T-253 (cream accent) are on main, waiting for the deploy.
+- **Open tickets:** none.
 - **Owner page:** https://waypassed.66-135-1-187.sslip.io/admin (Basic auth, user `admin`, password in vault row
   `waypassed-admin`, copied to the live `.env` as `ADMIN_PASSWORD`). Paid AI spend, plans this month, latest 25 plans.
   Budget figures appear nowhere on public pages (T-240).
