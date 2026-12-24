@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** T-240: budget figures only on the password-protected /admin page. : headings carry their real text. */
+/** T-240: budget figures only on the password-protected /admin page. T-243: headings carry their real text. */
 class AdminPageTest extends TestCase
 {
     use RefreshDatabase;

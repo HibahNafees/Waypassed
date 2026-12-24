@@ -34,7 +34,7 @@
   h2 { font-size:1.6rem; font-weight:800; margin:1.8em 0 .6em; }
   .heading { text-align:center; margin:1.4em 0 .5em; font-size:clamp(2rem, 5vw, 3.2rem); line-height:1.1; font-weight:800; }
   .heading .word { display:inline-block; white-space:nowrap; margin:0 .02em; }
-  /* Decorative letter tiles: the real text sits beside them in .sr-only, so copying gives the words once (). */
+  /* Decorative letter tiles: the real text sits beside them in .sr-only, so copying gives the words once (T-243). */
   .heading .tiles, [data-bouncy] .letters { -webkit-user-select:none; user-select:none; }
   .sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; border:0; }
   .heading .word span { display:inline-block; }

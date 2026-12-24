@@ -21,7 +21,7 @@
   document.querySelectorAll('[data-bouncy]').forEach(el => {
     const text = el.textContent;
     el.textContent = '';
-    // : keep the word as real (visually hidden) text; the letters are decoration, hidden from screen readers.
+    // T-243: keep the word as real (visually hidden) text; the letters are decoration, hidden from screen readers.
     const real = document.createElement('span');
     real.className = 'sr-only';
     real.textContent = text;
